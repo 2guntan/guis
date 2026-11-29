@@ -388,7 +388,12 @@ export function UsersManager({
       </div>
 
       <section>
-        <h2 className="mb-2 text-[15px] font-semibold">Journal des comptes</h2>
+        <div className="mb-2 flex items-baseline gap-3">
+          <h2 className="text-[15px] font-semibold">Journal des comptes</h2>
+          <a href="/journal" className="text-[14px] underline underline-offset-4">
+            Tout le journal
+          </a>
+        </div>
         {events.length === 0 ? (
           <p className="text-[14px] text-board-help">
             Aucune action enregistrée.

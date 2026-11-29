@@ -109,7 +109,7 @@ test('réinitialisation : nouveau secret, sessions fermées, ancien secret refus
   assert.equal((await api('GET', '/api/app/bootstrap', { token })).status, 401, 'session fermée');
   assert.equal((await api('POST', '/api/auth/login', { body: { phone: agent.phone, password: agent.password } })).status, 401, 'ancien secret refusé');
   assert.ok(await login({ phone: agent.phone, password: r.data.secret }), 'blocage levé, nouveau code accepté');
-  const ev = (await db.query(`select action, detail from account_events where target_id = $1`, [agent.id])).rows;
+  const ev = (await db.query(`select substr(action, 6) as action, detail from activity_events where object_type = 'user' and object_id = $1::text`, [agent.id])).rows;
   assert.deepEqual(ev.map((e) => e.action), ['reset']);
   assert.equal(JSON.stringify(ev).includes(r.data.secret), false, 'aucun secret dans le journal');
   const list = await call(a.cookie, 'GET', '/api/users');

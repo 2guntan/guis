@@ -4,6 +4,16 @@ import { one, tx } from '@/lib/db';
 import { normalizePhone } from '@/lib/phone';
 import { assertNotEditedElsewhere, assertOwnPhoto } from '@/lib/conflict';
 import { assertCanEdit } from '@/lib/scope';
+import { changedFields, logEvent, snapshot } from '@/lib/journal';
+
+// Journal (spec 2guntan/guis#49) : seuls les noms des cases modifiées sont gardés, jamais les valeurs.
+const STATE = `select last_name, first_name, phone, member_card, sex, village, photo_id,
+  (select jsonb_agg(jsonb_build_array(s.id, s.variety, s.quantity_kg, s.received_on) order by s.id) from seed_distributions s where s.producer_id = p.id) as seeds
+  from producers p where p.id = $1`;
+const LABELS = {
+  last_name: 'nom', first_name: 'prénom', phone: 'téléphone', member_card: 'carte de membre', sex: 'sexe', village: 'village',
+  photo_id: 'photo', seeds: 'semences',
+};
 
 const opt = z.string().trim().max(200).nullish().transform((v) => (v ? v : null));
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish();
@@ -38,6 +48,7 @@ export const PUT = handle<{ params: Promise<{ id: string }> }>(async (req, user,
     await assertCanEdit(c, user, id);
     await assertNotEditedElsewhere(c, 'producers', id, user.id, p.base_edited_at, 'Ce producteur');
     await assertOwnPhoto(c, 'producers', id, user, p.photo_id);
+    const before = await snapshot(c, STATE, id);
     // Un producteur créé par un agent qui n'a qu'une commune est rattaché à cette commune.
     await c.query(
       `insert into producers (id, last_name, first_name, phone, member_card, sex, village, photo_id, consent_at, consent_by, created_by, commune,
@@ -66,6 +77,15 @@ export const PUT = handle<{ params: Promise<{ id: string }> }>(async (req, user,
     }
     if (p.deleted_seed_ids.length) {
       await c.query('delete from seed_distributions where producer_id = $1 and id = any($2::uuid[])', [id, p.deleted_seed_ids]);
+    }
+    const changed = changedFields(before, (await snapshot(c, STATE, id))!, LABELS);
+    if (!before || changed.length) {
+      await logEvent(c, {
+        actor: user,
+        action: before ? 'producer_update' : 'producer_create',
+        object: { type: 'producer', id },
+        detail: before ? changed.join(', ') : null,
+      });
     }
   });
   return json({ ok: true });

@@ -1,6 +1,7 @@
 import { userFromRequest } from '@/lib/auth';
 import { tx } from '@/lib/db';
 import { markDistinct, merge } from '@/lib/duplicates';
+import { logEvent } from '@/lib/journal';
 import { redirectTo } from '@/lib/redirect';
 import { can } from '@/lib/rights';
 
@@ -22,6 +23,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (action === 'distinct') await markDistinct(c, id, user.id);
     else if (action === 'merge') ok = await merge(c, id, into, user.id);
     else ok = false;
+    if (ok) {
+      await logEvent(c, {
+        actor: user,
+        action: 'duplicate_decide',
+        object: { type: 'duplicate', id: action === 'merge' ? into : id },
+        detail: action === 'merge' ? `fusionné : ${id} → ${into}` : 'producteurs distincts',
+      });
+    }
   });
   return redirectTo(ok ? `/doublons?fait=${action}` : '/doublons?erreur=1');
 }

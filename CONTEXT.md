@@ -75,6 +75,10 @@ _Éviter_ : affectation, portefeuille
 Parcelle d'un **producteur**, avec son contour GPS et sa date de semis.
 _Éviter_ : parcelle (dans l'interface)
 
+**Journal d'activité** :
+Liste des connexions et des actions de chaque compte (qui, quoi, quand, d'où), consultée par l'**admin** seul et gardée 12 mois ; elle ne contient ni secret ni valeur des fiches.
+_Éviter_ : historique (réservé aux anciennes valeurs d'une fiche, non gardées), logs (ceux du serveur)
+
 ## Relations
 
 - Un **producteur** appartient à une seule **commune** et habite un seul **village** ; un même **village** peut compter des producteurs de deux **communes**

@@ -22,10 +22,11 @@ export type Action =
   | 'export' // export Excel
   | 'manage_attribution' // cocher les communes des agents
   | 'reset_agent_code' // réinitialiser le code d'un agent
-  | 'manage_users'; // page « Utilisateurs »
+  | 'manage_users' // page « Utilisateurs »
+  | 'view_journal'; // page « Journal » (spec 2guntan/guis#49)
 
 const RIGHTS: Record<Role, readonly Action[]> = {
-  admin: ['use_app', 'use_dashboard', 'see_all', 'edit_data', 'decide_duplicates', 'review_alerts', 'export', 'manage_attribution', 'reset_agent_code', 'manage_users'],
+  admin: ['use_app', 'use_dashboard', 'see_all', 'edit_data', 'decide_duplicates', 'review_alerts', 'export', 'manage_attribution', 'reset_agent_code', 'manage_users', 'view_journal'],
   coordinator: ['use_dashboard', 'see_all', 'review_alerts', 'manage_attribution', 'reset_agent_code'],
   agent: ['use_app', 'edit_data'],
 };

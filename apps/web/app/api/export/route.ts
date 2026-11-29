@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { handle } from '@/lib/api';
 import { query } from '@/lib/db';
+import { logSafe } from '@/lib/journal';
 import { ALERTS, FIELD_STATUS, SEXES } from '@/lib/labels';
 import { listFields, type Filters } from '@/lib/queries';
 
@@ -13,7 +14,7 @@ const day = (v: string | null) => (v ? new Date(`${v}T00:00:00Z`) : null);
  * de la liste (mêmes paramètres d'URL) ; les producteurs et semences exportés sont ceux de ces champs,
  * ou tous s'il n'y a pas de filtre.
  */
-export const GET = handle(async (req) => {
+export const GET = handle(async (req, user) => {
   const sp = new URL(req.url).searchParams;
   const filters: Filters = Object.fromEntries(['q', 'village', 'agent', 'statut', 'alerte'].map((k) => [k, sp.get(k) ?? undefined]));
   const filtered = Object.values(filters).some(Boolean);
@@ -115,6 +116,13 @@ export const GET = handle(async (req) => {
   }
 
   const buf = await wb.xlsx.writeBuffer();
+  const used = Object.entries(filters).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join(', ');
+  await logSafe({
+    actor: user,
+    action: 'export',
+    object: { type: 'export', id: null },
+    detail: `${used || 'sans filtre'} · ${producers.length} producteurs, ${fields.length} champs`,
+  });
   const today = new Date().toISOString().slice(0, 10);
   return new Response(new Uint8Array(buf as ArrayBuffer), {
     headers: {
