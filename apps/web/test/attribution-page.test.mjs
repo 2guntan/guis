@@ -97,7 +97,7 @@ test('réinitialisation du code par le coordinateur : agents seulement, code aff
   assert.equal((await api('GET', '/api/app/bootstrap', { token })).status, 401);
   assert.equal((await api('POST', '/api/auth/login', { body: { phone: agent.phone, password: agent.password } })).status, 401);
   assert.ok(await login({ phone: agent.phone, password: r.data.secret }));
-  const ev = (await db.query('select actor_id, action from account_events where target_id = $1', [agent.id])).rows;
+  const ev = (await db.query("select actor_id, substr(action, 6) as action from activity_events where object_type = 'user' and object_id = $1::text", [agent.id])).rows;
   assert.deepEqual(ev, [{ actor_id: coord.id, action: 'reset' }]);
   const admin = await createUser(ADMIN);
   const refused = await call(c, 'POST', `/api/attribution/agents/${admin.id}/code`);

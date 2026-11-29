@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import { ApiError } from '@/lib/api';
 import type { User } from '@/lib/auth';
 import { query, tx } from '@/lib/db';
+import { logEvent as journal } from '@/lib/journal';
 import { normalizePhone } from '@/lib/phone';
 import type { Role } from '@/lib/rights';
 import { generateSecret } from '@/lib/secrets';
@@ -36,8 +37,9 @@ export function loginPhone(raw: string): string {
   return phone;
 }
 
+/** Action sur un compte : dans le journal d'activité (lib/journal.ts), action `user_<action>`. */
 export async function logEvent(c: PoolClient, actor: User, targetId: string | null, action: EventAction, detail?: string) {
-  await c.query('insert into account_events (actor_id, target_id, action, detail) values ($1, $2, $3, $4)', [actor.id, targetId, action, detail ?? null]);
+  await journal(c, { actor, action: `user_${action}`, object: { type: 'user', id: targetId }, detail, source: 'web' });
 }
 
 /** Un compte est supprimable seulement si aucun enregistrement ne le référence. */
@@ -50,21 +52,22 @@ const DELETABLE = `not exists (select 1 from producers x where x.created_by = u.
 export async function listAccounts(): Promise<Account[]> {
   return query<Account>(
     `select u.id, u.name, u.phone, u.role, u.active, u.last_sync_at, u.created_at,
-            r.at as last_reset_at, a.name as last_reset_by,
+            r.at as last_reset_at, r.actor_name as last_reset_by,
             coalesce((select array_agg(ac.commune order by ac.commune) from agent_communes ac where ac.user_id = u.id), '{}') as communes,
             ${DELETABLE} as deletable
        from users u
-       left join lateral (select e.at, e.actor_id from account_events e where e.target_id = u.id and e.action = 'reset' order by e.at desc limit 1) r on true
-       left join users a on a.id = r.actor_id
+       left join lateral (select e.at, e.actor_name from activity_events e
+                          where e.object_type = 'user' and e.object_id = u.id::text and e.action = 'user_reset' order by e.at desc limit 1) r on true
       order by u.active desc, case u.role when 'admin' then 0 when 'coordinator' then 1 else 2 end, u.name`,
   );
 }
 
 export async function listEvents(limit = 30) {
   return query<{ at: string; action: EventAction; detail: string | null; actor: string | null; target: string | null }>(
-    `select e.at, e.action, e.detail, a.name as actor, t.name as target
-       from account_events e left join users a on a.id = e.actor_id left join users t on t.id = e.target_id
-      order by e.at desc limit $1`,
+    `select e.at, substr(e.action, 6) as action, e.detail, e.actor_name as actor, t.name as target
+       from activity_events e left join users t on t.id::text = e.object_id
+      where e.object_type = 'user'
+      order by e.id desc limit $1`,
     [limit],
   );
 }

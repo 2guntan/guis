@@ -2,6 +2,7 @@ import 'server-only';
 import { ApiError } from '@/lib/api';
 import type { User } from '@/lib/auth';
 import { query, tx } from '@/lib/db';
+import { logEvent } from '@/lib/journal';
 
 /**
  * Attribution des communes aux agents (ADR-0001, spec 2guntan/guis#24) : grille communes × agents,
@@ -28,15 +29,24 @@ export async function attributionGrid(): Promise<Grid> {
   return { communes, agents };
 }
 
-export async function setAttribution(_actor: User, commune: string, userId: string, assigned: boolean) {
+export async function setAttribution(actor: User, commune: string, userId: string, assigned: boolean) {
   await tx(async (c) => {
-    const u = (await c.query<{ ok: boolean }>(`select (role = 'agent' and active) as ok from users where id = $1`, [userId])).rows[0];
+    const u = (await c.query<{ ok: boolean; name: string }>(`select (role = 'agent' and active) as ok, name from users where id = $1`, [userId])).rows[0];
     if (!u?.ok) throw new ApiError(409, 'Ce compte n’est pas un agent actif.');
+    let changed;
     if (assigned) {
       await c.query('insert into communes (name) values ($1) on conflict do nothing', [commune]);
-      await c.query('insert into agent_communes (user_id, commune) values ($1, $2) on conflict do nothing', [userId, commune]);
+      changed = (await c.query('insert into agent_communes (user_id, commune) values ($1, $2) on conflict do nothing', [userId, commune])).rowCount;
     } else {
-      await c.query('delete from agent_communes where user_id = $1 and commune = $2', [userId, commune]);
+      changed = (await c.query('delete from agent_communes where user_id = $1 and commune = $2', [userId, commune])).rowCount;
+    }
+    if (changed) {
+      await logEvent(c, {
+        actor,
+        action: assigned ? 'attribution_add' : 'attribution_remove',
+        object: { type: 'commune', id: commune },
+        detail: u.name,
+      });
     }
   });
 }

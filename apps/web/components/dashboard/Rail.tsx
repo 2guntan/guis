@@ -3,7 +3,7 @@
 // Rail de navigation de la direction B (docs/design/SPECS.md) : 72 px, vert forêt, item actif #2E6A51.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Copy, Map, MapPinned, Pentagon, User, Users } from 'lucide-react';
+import { Copy, History, Map, MapPinned, Pentagon, User, Users } from 'lucide-react';
 import { LogoMark } from '@/components/Logo';
 import { can, ROLE_LABELS, type Action, type Role } from '@/lib/rights';
 import { cn } from '@/lib/utils';
@@ -16,6 +16,7 @@ const ITEMS = [
   { href: '/doublons', label: 'Doublons', icon: Copy, active: (p: string) => p.startsWith('/doublons'), badge: 'duplicates' as const },
   { href: '/attribution', label: 'Attribution', icon: MapPinned, active: (p: string) => p.startsWith('/attribution'), need: 'manage_attribution' as Action },
   { href: '/utilisateurs', label: 'Utilisateurs', icon: Users, active: (p: string) => p.startsWith('/utilisateurs'), need: 'manage_users' as Action },
+  { href: '/journal', label: 'Journal', icon: History, active: (p: string) => p.startsWith('/journal'), need: 'view_journal' as Action },
 ];
 
 export function Rail({ name, initials, role, duplicates = 0 }: { name: string; initials: string; role: Role; duplicates?: number }) {

@@ -52,7 +52,7 @@ test('réactiver : la connexion redevient possible avec le secret actuel, sans l
   assert.equal((await setActive(a, agent.id, true)).status, 200);
   assert.ok(await login(agent));
   assert.equal((await db.query('select count(*)::int as n from agent_communes')).rows[0].n, 0);
-  const ev = (await db.query('select action from account_events where target_id = $1 order by id', [agent.id])).rows.map((r) => r.action);
+  const ev = (await db.query("select substr(action, 6) as action from activity_events where object_type = 'user' and object_id = $1::text order by id", [agent.id])).rows.map((r) => r.action);
   assert.deepEqual(ev, ['deactivate', 'reactivate']);
 });
 
@@ -69,7 +69,7 @@ test('supprimer : accepté pour un compte sans référence, 409 sinon ; la liste
   assert.equal(refused.data.error, 'Ce compte a déjà travaillé : désactivez-le.');
   assert.equal((await call(a.cookie, 'DELETE', `/api/users/${fresh.id}`)).status, 200);
   assert.equal((await db.query('select count(*)::int as n from users where id = $1', [fresh.id])).rows[0].n, 0);
-  const ev = (await db.query(`select action, detail from account_events where action = 'delete'`)).rows;
+  const ev = (await db.query(`select substr(action, 6) as action, detail from activity_events where action = 'user_delete'`)).rows;
   assert.deepEqual(ev, [{ action: 'delete', detail: 'Erreur de saisie' }]);
 });
 

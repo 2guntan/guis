@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { one, query } from '@/lib/db';
 import { normalizePhone } from '@/lib/phone';
+import { logSafe, purgeOld, type Source } from '@/lib/journal';
 import { can, type Action } from '@/lib/rights';
 
 export type User = { id: string; phone: string; name: string; role: 'admin' | 'coordinator' | 'agent' };
@@ -33,18 +34,22 @@ export const BLOCKED_MESSAGE = 'Trop d’essais. Réessayez dans 15 minutes ou a
  * téléphone, toute tentative est refusée pendant 15 minutes, même avec le bon secret. Le compteur
  * vaut aussi pour un téléphone sans compte, pour ne pas révéler quels numéros en ont un.
  */
-export async function attemptLogin(phone: string, secret: string): Promise<{ user: User } | { blocked: true } | null> {
+export async function attemptLogin(phone: string, secret: string, source: Source): Promise<{ user: User } | { blocked: true } | null> {
   const key = normalizePhone(phone);
   const state = await one<{ blocked: boolean }>(
     'select coalesce(blocked_until > now(), false) as blocked from login_attempts where phone = $1',
     [key],
   );
-  if (state?.blocked) return { blocked: true };
+  if (state?.blocked) {
+    await logRefused('login_blocked', key, source);
+    return { blocked: true };
+  }
   const user = await checkPassword(phone, secret);
   if (user) {
     await query('delete from login_attempts where phone = $1', [key]);
     return { user };
   }
+  await logRefused('login_failed', key, source);
   const r = await one<{ failures: number }>(
     `insert into login_attempts (phone, failures) values ($1, 1)
      on conflict (phone) do update set
@@ -55,9 +60,34 @@ export async function attemptLogin(phone: string, secret: string): Promise<{ use
   );
   if (r && r.failures >= MAX_FAILURES) {
     await query(`update login_attempts set blocked_until = now() + make_interval(mins => $2), failures = 0 where phone = $1`, [key, BLOCK_MINUTES]);
+    await logRefused('login_blocked', key, source);
     return { blocked: true };
   }
   return null;
+}
+
+/**
+ * Connexion refusée dans le journal : le téléphone essayé (jamais le secret), rattaché au compte
+ * s'il existe, pour que l'admin voie les essais sur un compte.
+ */
+export async function logRefused(action: 'login_failed' | 'login_blocked', phone: string, source: Source, why?: string) {
+  const u = await one<{ id: string; name: string }>('select id, name from users where phone = $1', [phone]).catch(() => null);
+  await logSafe({ actor: u, action, object: null, detail: why ? `${phone} · ${why}` : phone, source });
+}
+
+/** Connexion réussie : ouvre la session, journalise, fait le ménage du journal. */
+export async function openSession(user: User, source: Source): Promise<string> {
+  const token = await createSession(user.id);
+  await logSafe({ actor: user, action: 'login', source });
+  await purgeOld();
+  return token;
+}
+
+/** Déconnexion : ferme la session du jeton et journalise. */
+export async function closeSession(token: string, source: Source) {
+  const user = await userFromToken(token);
+  await deleteSession(token);
+  if (user) await logSafe({ actor: user, action: 'logout', source });
 }
 
 /** Lève le blocage d'un téléphone (réinitialisation du secret par l'admin ou le coordinateur). */

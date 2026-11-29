@@ -3,6 +3,14 @@ import { ApiError, body, handle, json, uuid } from '@/lib/api';
 import { tx } from '@/lib/db';
 import { assertNotEditedElsewhere, assertOwnPhoto } from '@/lib/conflict';
 import { assertCanEdit } from '@/lib/scope';
+import { changedFields, logEvent, snapshot } from '@/lib/journal';
+
+// Journal (spec 2guntan/guis#49) : seuls les noms des cases modifiées sont gardés, jamais les valeurs.
+const STATE = `select name, contour, area_declared_ha, sown_on, irrigation, water_source, photo_ids from fields where id = $1`;
+const LABELS = {
+  name: 'nom', contour: 'contour', area_declared_ha: 'surface déclarée', sown_on: 'date de semis', irrigation: 'irrigation',
+  water_source: 'source d’eau',
+};
 
 const opt = z.string().trim().max(100).nullish().transform((v) => (v ? v : null));
 
@@ -50,6 +58,7 @@ export const PUT = handle<{ params: Promise<{ id: string }> }>(async (req, user,
     await assertNotEditedElsewhere(c, 'fields', id, user.id, f.base_edited_at, 'Ce champ');
     const photoIds = f.photo_ids ? [...new Set(f.photo_ids)] : null;
     await assertOwnPhoto(c, 'fields', id, user, photoIds ?? f.photo_id);
+    const before = await snapshot(c, STATE, id);
     if (geom) {
       const v = await c.query<{ ok: boolean; reason: string; m2: number }>(
         `select st_isvalid(g) as ok, st_isvalidreason(g) as reason, st_area(g::geography) as m2
@@ -79,6 +88,20 @@ export const PUT = handle<{ params: Promise<{ id: string }> }>(async (req, user,
        f.irrigation, f.water_source, photoIds, user.id, f.photo_id ?? null],
     );
     if (r.rowCount === 0) throw new ApiError(409, 'Ce champ appartient à un autre producteur.');
+    const after = (await snapshot(c, STATE, id))!;
+    const changed = changedFields(before, after, LABELS);
+    if (!before || changed.length) {
+      await logEvent(c, {
+        actor: user,
+        action: before ? 'field_update' : 'field_create',
+        object: { type: 'field', id },
+        detail: before ? changed.join(', ') : null,
+      });
+    }
+    const was = new Set((before?.photo_ids as string[] | null) ?? []);
+    const now = new Set((after.photo_ids as string[] | null) ?? []);
+    for (const ph of now) if (!was.has(ph)) await logEvent(c, { actor: user, action: 'photo_add', object: { type: 'field', id }, detail: `photo ${ph}` });
+    for (const ph of was) if (!now.has(ph)) await logEvent(c, { actor: user, action: 'photo_remove', object: { type: 'field', id }, detail: `photo ${ph}` });
   });
   return json({ ok: true });
 }, { can: 'edit_data' });
