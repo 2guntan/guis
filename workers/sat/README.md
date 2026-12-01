@@ -6,7 +6,7 @@ Pour chaque champ relevé, le worker lit les images Sentinel-2 L2A de Microsoft 
 - **Statuts** : en attente d'images, semé / sol nu, levée, en croissance, pic, sénescence / récolte.
 - **Alertes** : pas de levée à J+35 ; chute de NDVI de plus de 0,15 entre deux images claires avant J+80 ; champ déjà vert au semis.
 - **Suivi indicatif** : champ de moins de 0,1 ha, ou marge de 5 m impossible (aucun pixel restant).
-- Les seuils sont des constantes en tête de `sat/status.py`, à recalibrer sur les premiers champs.
+- Les seuils sont des constantes en tête de `sat/status.py`, à recalibrer sur les premiers champs. Repères agronomiques (stades BBCH, eau, NDVI de récolte) : `docs/connaissances/pomme-de-terre-stades.md`.
 
 ## Essai local sur un carré, sans base
 
