@@ -88,7 +88,7 @@ class FakeServer {
       }
       producers[id] = {
         'id': id,
-        for (final k in ['last_name', 'first_name', 'phone', 'member_card', 'sex', 'village', 'photo_id', 'consent_at']) k: b[k],
+        for (final k in ['last_name', 'first_name', 'phone', 'member_card', 'national_id', 'sex', 'village', 'photo_id', 'consent_at']) k: b[k],
         'source': 'app',
       };
       for (final s in (b['seeds'] as List)) {

@@ -8,6 +8,7 @@ import { can } from '@/lib/rights';
 import { Tag } from '@/components/StatusBadge';
 import { fmtDay, fmtGap, fmtHa, fmtNum, fmtPhone } from '@/lib/format';
 import { SEXES } from '@/lib/labels';
+import { maskCni } from '@/lib/cni';
 import { filterOptions, kpis, listProducers, NOM_A_COMPLETER, PAGE_SIZE, pageNumber, producerCounts } from '@/lib/queries';
 
 export const metadata: Metadata = { title: 'Producteurs' };
@@ -70,6 +71,7 @@ export default async function ProducersPage({ searchParams }: { searchParams: Pr
                   <td className="px-3 py-3">
                     <div className="tabular">{fmtPhone(p.phone) || '—'}</div>
                     <div className="text-[13px] text-board-muted">{p.member_card ? `Carte ${p.member_card}` : 'Pas de carte'}</div>
+                    {p.national_id && <div className="tabular text-[13px] text-board-muted">CNI {maskCni(p.national_id, user.role === 'admin')}</div>}
                   </td>
                   <td className="px-3 py-3">
                     <div className="font-medium">{p.village ?? '—'}</div>

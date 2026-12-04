@@ -217,6 +217,7 @@ export type ProducerRow = {
   possible_duplicate: boolean;
   phone: string | null;
   member_card: string | null;
+  national_id: string | null;
   sex: string | null;
   village: string | null;
   source: string;
@@ -259,7 +260,7 @@ export async function listProducers(f: ProducerFilters = {}, page = 1): Promise<
   const total = (await one<{ n: number }>(`select count(*)::int as n from producers p${w.sql}`, w.params))?.n ?? 0;
   const b = bounds(total, page);
   const rows = await query<ProducerRow>(
-    `select p.id, p.first_name || ' ' || upper(p.last_name) as name, p.last_name, p.phone, p.member_card, p.sex, p.village, p.commune,
+    `select p.id, p.first_name || ' ' || upper(p.last_name) as name, p.last_name, p.phone, p.member_card, p.national_id, p.sex, p.village, p.commune,
             p.source, p.consent_at, p.photo_id, u.name as agent_name,
             p.area_declared_ha::float8 as area_declared_ha, p.area_validated_ha::float8 as area_validated_ha,
             (select sum(f.area_measured_ha)::float8 from fields f where f.producer_id = p.id) as area_measured_ha,
@@ -296,10 +297,10 @@ export async function getProducerSeeds(producerId: string) {
 
 export async function getProducer(id: string) {
   return one<{
-    id: string; photo_id: string | null; consent_at: string | null; sex: string | null; name: string; phone: string | null; member_card: string | null;
+    id: string; photo_id: string | null; consent_at: string | null; sex: string | null; name: string; phone: string | null; member_card: string | null; national_id: string | null;
     commune: string | null; area_declared_ha: number | null; area_validated_ha: number | null; area_measured_ha: number | null; fields: number;
   }>(
-    `select id, photo_id, consent_at, sex, first_name || ' ' || upper(last_name) as name, phone, member_card, commune,
+    `select id, photo_id, consent_at, sex, first_name || ' ' || upper(last_name) as name, phone, member_card, national_id, commune,
             area_declared_ha::float8 as area_declared_ha, area_validated_ha::float8 as area_validated_ha,
             (select sum(f.area_measured_ha)::float8 from fields f where f.producer_id = p.id) as area_measured_ha,
             (select count(*)::int from fields f where f.producer_id = p.id) as fields

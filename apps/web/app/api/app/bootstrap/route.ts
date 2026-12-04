@@ -32,7 +32,7 @@ export const GET = handle(async (_req, user) => {
       scope,
     ),
     query(
-      `select p.id, p.last_name, p.first_name, p.phone, p.member_card, p.sex, p.village, p.commune,
+      `select p.id, p.last_name, p.first_name, p.phone, p.member_card, p.national_id, p.sex, p.village, p.commune,
               p.area_declared_ha::float8 as area_declared_ha, p.area_validated_ha::float8 as area_validated_ha,
               p.photo_id, p.consent_at, p.source, p.updated_at, p.edited_at
          from producers p where ${VISIBLE_PRODUCERS} order by p.last_name, p.first_name`,

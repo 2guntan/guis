@@ -5,6 +5,7 @@ import { listDuplicates, type DuplicateSide } from '@/lib/duplicates';
 import { requireDashboard } from '@/lib/auth';
 import { fmtDay, fmtPhone } from '@/lib/format';
 import { can } from '@/lib/rights';
+import { maskCni } from '@/lib/cni';
 
 export const metadata: Metadata = { title: 'Doublons possibles' };
 
@@ -13,7 +14,7 @@ const DONE: Record<string, string> = {
   merge: 'Fusion faite : les champs et les remises ont rejoint le producteur existant.',
 };
 
-function Side({ p, title }: { p: DuplicateSide; title: string }) {
+function Side({ p, title, full }: { p: DuplicateSide; title: string; full: boolean }) {
   return (
     <div className="min-w-0 flex-1 rounded-md border border-line bg-white p-4">
       <div className="text-[13px] font-semibold uppercase tracking-wide text-board-help">{title}</div>
@@ -25,6 +26,8 @@ function Side({ p, title }: { p: DuplicateSide; title: string }) {
         <dd className="tabular">{fmtPhone(p.phone) || '—'}</dd>
         <dt className="text-board-help">Carte</dt>
         <dd>{p.member_card ?? '—'}</dd>
+        <dt className="text-board-help">CNI</dt>
+        <dd className="tabular">{maskCni(p.national_id, full) ?? '—'}</dd>
         <dt className="text-board-help">Village</dt>
         <dd>{p.village ?? '—'}</dd>
         <dt className="text-board-help">Commune</dt>
@@ -62,8 +65,8 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
             </div>
             {d.candidates.map((c) => (
               <div key={c.id} className="mb-3 flex flex-wrap items-stretch gap-3">
-                <Side p={d} title="Saisi sur le terrain" />
-                <Side p={c} title="Déjà enregistré" />
+                <Side p={d} title="Saisi sur le terrain" full={user.role === 'admin'} />
+                <Side p={c} title="Déjà enregistré" full={user.role === 'admin'} />
                 {decide && (
                 <form action={`/api/doublons/${d.id}`} method="post" className="flex items-center">
                   <input type="hidden" name="action" value="merge" />

@@ -12,6 +12,7 @@ const LABELS: Record<string, string> = {
   first_name: 'Prénom',
   phone: 'Téléphone',
   member_card: 'Carte de membre',
+  national_id: 'Numéro CNI',
   sex: 'Femme / Homme',
   village: 'Village',
   photo_id: 'Photo',

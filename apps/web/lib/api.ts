@@ -43,6 +43,9 @@ export function errorResponse(e: unknown) {
   const pg = e as { code?: string; constraint?: string; message?: string };
   if (pg?.code === '23514' && pg.constraint === 'fields_geom_valid') return json({ error: 'Le contour du champ est invalide (il se croise).' }, 422);
   if (pg?.code === '23505' && pg.constraint === 'producers_card_uq') return json({ error: 'Ce numéro de carte de membre est déjà utilisé par un autre producteur.' }, 409);
+  if (pg?.code === '23505' && pg.constraint === 'producers_national_id_uq') {
+    return json({ error: 'Ce numéro de CNI est déjà enregistré pour un autre producteur : vérifiez le numéro ou prévenez l’admin.' }, 409);
+  }
   if (pg?.code === '23503') return json({ error: 'Le producteur de ce champ est inconnu du serveur.' }, 409);
   if (pg?.code && /^(22|23)/.test(pg.code)) {
     // Le message de PostgreSQL (en anglais, technique) reste dans le journal du serveur.

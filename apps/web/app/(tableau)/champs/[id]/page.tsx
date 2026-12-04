@@ -10,6 +10,7 @@ import { requireDashboard } from '@/lib/auth';
 import { STATUS_FILL } from '@/lib/design';
 import { fmtDateTime, fmtDay, fmtGap, fmtHa, fmtNum, fmtPhone } from '@/lib/format';
 import { SEXES } from '@/lib/labels';
+import { maskCni } from '@/lib/cni';
 import { getField, getProducer, getProducerSeeds, ndviSeries, neighbours } from '@/lib/queries';
 import { can } from '@/lib/rights';
 
@@ -97,7 +98,7 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
           <section className="card-b p-5">
             <h2 className="text-[18px] leading-6">{producer?.name ?? f.producer_name}</h2>
             <p className="mt-2 text-[14px] text-board-muted">
-              {[producer?.sex ? SEXES[producer.sex as keyof typeof SEXES] : null, producer?.member_card && `carte ${producer.member_card}`, fmtPhone(producer?.phone)]
+              {[producer?.sex ? SEXES[producer.sex as keyof typeof SEXES] : null, producer?.member_card && `carte ${producer.member_card}`, producer?.national_id && `CNI ${maskCni(producer.national_id, user.role === 'admin')}`, fmtPhone(producer?.phone)]
                 .filter(Boolean)
                 .join(', ') || '—'}
             </p>

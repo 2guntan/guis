@@ -160,6 +160,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('last-name')), 'Diop');
     await tester.enterText(find.byKey(const Key('first-name')), 'Awa');
     await tester.enterText(find.byKey(const Key('phone')), '77 123 45 67');
+    await reveal(tester, const Key('national-id'));
+    await tester.enterText(find.byKey(const Key('national-id')), '1 751-1999 00123');
     await tester.enterText(find.byKey(const Key('village')), 'vill');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Village A')); // choix proposé par la liste du serveur
@@ -197,6 +199,7 @@ void main() {
 
     final p = services.producers.values.single;
     expect((p.fullName, p.village, p.seeds.single.quantityKg), ('Awa DIOP', 'Village A', 50));
+    expect(p.nationalId, '1751199900123', reason: 'CNI sans espaces ni tirets (spec #51)');
     expect(p.consentAt, isNotNull);
     expect(services.pendingCount, 1);
     expect(find.text('Awa DIOP'), findsOneWidget);
@@ -220,6 +223,25 @@ void main() {
     await tester.tap(find.text('Ibou FALL'));
     await tester.pumpAndSettle();
     expect(find.text(consentText), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('CNI : masquée en consultation, format vérifié en saisie (spec #51)', (tester) async {
+    await setUpServices(tester, role: 'admin');
+    services.producers['c1'] = Producer(
+      id: 'c1',
+      lastName: 'Ndiaye',
+      firstName: 'Modou',
+      village: 'Village A',
+      nationalId: '1751199900123',
+      consentAt: DateTime.utc(2026, 11, 23),
+    );
+    await tester.pumpWidget(app(ProducersPage(services: services)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Modou NDIAYE'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('CNI •••• 0123'), findsOneWidget);
+    expect(find.textContaining('1751199900123'), findsNothing, reason: 'numéro entier seulement en saisie');
     expect(tester.takeException(), isNull);
   });
 

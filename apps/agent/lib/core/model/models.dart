@@ -35,6 +35,7 @@ class Producer {
     required this.firstName,
     this.phone,
     this.memberCard,
+    this.nationalId,
     this.sex,
     this.village,
     this.photoId,
@@ -52,6 +53,9 @@ class Producer {
   final String firstName;
   final String? phone;
   final String? memberCard;
+
+  /// Numéro de carte nationale d'identité, facultatif, normalisé par [normalizeCni] (spec #51, ADR-0005).
+  final String? nationalId;
 
   /// `F` ou `H`.
   final String? sex;
@@ -83,6 +87,7 @@ class Producer {
     String? firstName,
     String? phone,
     String? memberCard,
+    String? nationalId,
     String? sex,
     String? village,
     String? photoId,
@@ -94,6 +99,7 @@ class Producer {
     firstName: firstName ?? this.firstName,
     phone: phone ?? this.phone,
     memberCard: memberCard ?? this.memberCard,
+    nationalId: nationalId ?? this.nationalId,
     sex: sex ?? this.sex,
     village: village ?? this.village,
     photoId: photoId ?? this.photoId,
@@ -112,6 +118,7 @@ class Producer {
     'first_name': firstName,
     'phone': phone,
     'member_card': memberCard,
+    'national_id': nationalId,
     'sex': sex,
     'village': village,
     'photo_id': photoId,
@@ -137,6 +144,7 @@ class Producer {
     firstName: j['first_name'] as String,
     phone: _s(j['phone']),
     memberCard: _s(j['member_card']),
+    nationalId: _s(j['national_id']),
     sex: _s(j['sex']),
     village: _s(j['village']),
     photoId: _s(j['photo_id']),
@@ -164,6 +172,22 @@ class Producer {
     return q.split(RegExp(r'\s+')).every(hay.contains);
   }
 }
+
+/// Numéro CNI saisi (« 1 751-1999 00123 ») sans espaces, tirets ni points, lettres en majuscules ; null si vide.
+/// Même règle que le serveur (`apps/web/lib/cni.ts`).
+String? normalizeCni(String raw) {
+  final s = raw.replaceAll(RegExp(r'[\s.\-_/]'), '').toUpperCase();
+  return s.isEmpty ? null : s;
+}
+
+/// Message si le numéro CNI saisi n'a pas le bon format, sinon null (vide accepté : facultatif).
+String? cniError(String? raw) {
+  final s = normalizeCni(raw ?? '');
+  return s == null || RegExp(r'^[A-Z0-9]{13,14}$').hasMatch(s) ? null : '13 ou 14 caractères, chiffres ou lettres et chiffres';
+}
+
+/// Numéro CNI masqué pour la consultation : seuls les 4 derniers caractères restent lisibles.
+String maskCni(String v) => '•••• ${v.length > 4 ? v.substring(v.length - 4) : v}';
 
 /// Les 9 chiffres d'un numéro sénégalais (« 77 123 45 67 », « +221771234567 », « 00221… »), sinon null.
 String? localPhoneDigits(String raw) {
