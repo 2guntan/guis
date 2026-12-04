@@ -18,6 +18,7 @@ export type Account = {
   id: string;
   name: string;
   phone: string;
+  email: string | null;
   role: Role;
   active: boolean;
   last_sync_at: string | null;
@@ -37,6 +38,14 @@ export function loginPhone(raw: string): string {
   return phone;
 }
 
+/** Adresse courriel facultative (courriel d'alertes, spec #55) : vide = aucune. */
+export function accountEmail(raw: string | null | undefined): string | null {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (!v) return null;
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) || v.length > 200) throw new ApiError(422, `Adresse courriel « ${raw} » invalide.`);
+  return v;
+}
+
 /** Action sur un compte : dans le journal d'activité (lib/journal.ts), action `user_<action>`. */
 export async function logEvent(c: PoolClient, actor: User, targetId: string | null, action: EventAction, detail?: string) {
   await journal(c, { actor, action: `user_${action}`, object: { type: 'user', id: targetId }, detail, source: 'web' });
@@ -51,7 +60,7 @@ const DELETABLE = `not exists (select 1 from producers x where x.created_by = u.
 
 export async function listAccounts(): Promise<Account[]> {
   return query<Account>(
-    `select u.id, u.name, u.phone, u.role, u.active, u.last_sync_at, u.created_at,
+    `select u.id, u.name, u.phone, u.email, u.role, u.active, u.last_sync_at, u.created_at,
             r.at as last_reset_at, r.actor_name as last_reset_by,
             coalesce((select array_agg(ac.commune order by ac.commune) from agent_communes ac where ac.user_id = u.id), '{}') as communes,
             ${DELETABLE} as deletable
@@ -86,18 +95,20 @@ async function setSecret(c: PoolClient, id: string, role: Role, phone: string) {
   return secret;
 }
 
-export async function createAccount(actor: User, input: { name: string; phone: string; role: Role }) {
+export async function createAccount(actor: User, input: { name: string; phone: string; role: Role; email?: string | null }) {
   const phone = loginPhone(input.phone);
+  const email = accountEmail(input.email);
   const name = input.name.trim();
   if (!name) throw new ApiError(422, 'Le nom est obligatoire.');
   return tx(async (c) => {
     const secret = generateSecret(input.role, phone);
     const r = await c
-      .query<{ id: string }>('insert into users (phone, name, role, password_hash) values ($1, $2, $3, $4) returning id', [
+      .query<{ id: string }>('insert into users (phone, name, role, password_hash, email) values ($1, $2, $3, $4, $5) returning id', [
         phone,
         name,
         input.role,
         await bcrypt.hash(secret, 10),
+        email,
       ])
       .catch(duplicatePhone);
     const id = r.rows[0].id;
@@ -107,22 +118,25 @@ export async function createAccount(actor: User, input: { name: string; phone: s
   });
 }
 
-export async function updateAccount(actor: User, id: string, input: { name?: string; phone?: string; role?: Role }) {
+export async function updateAccount(actor: User, id: string, input: { name?: string; phone?: string; role?: Role; email?: string | null }) {
   return tx(async (c) => {
-    const cur = (await c.query<{ name: string; phone: string; role: Role }>('select name, phone, role from users where id = $1 for update', [id])).rows[0];
+    const cur = (
+      await c.query<{ name: string; phone: string; role: Role; email: string | null }>('select name, phone, role, email from users where id = $1 for update', [id])
+    ).rows[0];
     if (!cur) throw new ApiError(404, 'Compte introuvable.');
     const name = input.name === undefined ? cur.name : input.name.trim();
     if (!name) throw new ApiError(422, 'Le nom est obligatoire.');
     const phone = input.phone === undefined ? cur.phone : loginPhone(input.phone);
     const role = input.role ?? cur.role;
+    const email = input.email === undefined ? cur.email : accountEmail(input.email);
     if (id === actor.id && role !== cur.role) throw new ApiError(409, 'Vous ne pouvez pas changer votre propre profil.');
-    await c.query('update users set name = $2, phone = $3, role = $4 where id = $1', [id, name, phone, role]).catch(duplicatePhone);
+    await c.query('update users set name = $2, phone = $3, role = $4, email = $5 where id = $1', [id, name, phone, role, email]).catch(duplicatePhone);
     if (role !== cur.role) {
       if (cur.role === 'agent') await c.query('delete from agent_communes where user_id = $1', [id]);
       await logEvent(c, actor, id, 'role', `${cur.role} → ${role}`);
     }
-    if (name !== cur.name || phone !== cur.phone) await logEvent(c, actor, id, 'update');
-    return { id, name, phone, role };
+    if (name !== cur.name || phone !== cur.phone || email !== cur.email) await logEvent(c, actor, id, 'update');
+    return { id, name, phone, role, email };
   });
 }
 

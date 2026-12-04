@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { body, handle, json, uuid } from '@/lib/api';
 import { deleteAccount, updateAccount } from '@/lib/users';
 
-const Update = z.object({ name: z.string().optional(), phone: z.string().optional(), role: z.enum(['admin', 'coordinator', 'agent']).optional() });
+const Update = z.object({ name: z.string().optional(), phone: z.string().optional(), role: z.enum(['admin', 'coordinator', 'agent']).optional(), email: z.string().max(200).nullish() });
 
 type Ctx = { params: Promise<{ id: string }> };
 

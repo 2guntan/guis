@@ -222,3 +222,23 @@ docker compose logs -f sat
 ```bash
 docker compose ps
 ```
+
+## 8. Courriel d'alertes
+
+Chaque matin, après le calcul satellite quotidien, le worker `sat` envoie les **nouvelles** récoltes non déclarées aux comptes admin et coordinateur actifs qui ont une adresse courriel. Une alerte déjà envoyée ne l'est jamais deux fois ; un courriel par jour au plus, et aucun s'il n'y a rien de nouveau.
+
+1. Mettez une adresse sur les comptes concernés : page « Utilisateurs » (bouton « Modifier », case « Courriel »), ou `node scripts/create-user.mjs … --email "adresse"`.
+2. Réglez le serveur d'envoi dans le `.env` du serveur (jamais dans git) :
+
+   | Variable | Rôle |
+   | --- | --- |
+   | `SMTP_HOST` | serveur d'envoi |
+   | `SMTP_PORT` | 587 par défaut |
+   | `SMTP_TLS` | `starttls` (587), `ssl` (465) ou `none` |
+   | `SMTP_USER`, `SMTP_PASSWORD` | identifiants du compte d'envoi, si le serveur en demande |
+   | `SMTP_FROM` | adresse de l'expéditeur |
+
+   Les liens du courriel utilisent `GUIS_DOMAIN`.
+3. Relancez le worker : `docker compose up -d sat`.
+
+Sans `SMTP_HOST` ni `SMTP_FROM`, rien n'est envoyé et les logs du worker portent `courriel.non_configure`. Un envoi réussi : `courriel.envoye` ; un serveur injoignable : `courriel.echec`, nouvel essai 30 minutes plus tard.

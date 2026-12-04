@@ -51,6 +51,7 @@ const LABELS: Record<string, string> = {
   name: 'Nom',
   role: 'Profil',
   password: 'Mot de passe',
+  email: 'Adresse courriel',
   commune: 'Commune',
   user_id: 'Agent',
   assigned: 'Attribution',

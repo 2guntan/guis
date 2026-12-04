@@ -23,7 +23,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import scenes
+from . import courriel, scenes
 from .status import LOOKBACK, field_status
 
 READ_THREADS = int(os.environ.get("SAT_READ_THREADS", "4"))
@@ -152,6 +152,8 @@ def main() -> None:
             with psycopg.connect(url, autocommit=True, row_factory=dict_row) as conn:
                 daily(conn)
                 jobs = conn.execute("select * from claim_jobs(%s, %s)", (worker_id, 2)).fetchall()
+                if not jobs:
+                    courriel.daily_email(conn, daily_hour=DAILY_HOUR_UTC, log=log)
                 failures = 0
                 for job in jobs:
                     run_job(conn, job)
