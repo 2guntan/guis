@@ -23,6 +23,7 @@ export type FieldRow = {
   alerts: { code: string; message: string }[];
   indicative: boolean;
   last_ndvi: number | null;
+  bare_pct: number | null;
   geometry: unknown;
   center_lat: number | null;
   center_lng: number | null;
@@ -34,7 +35,7 @@ const FIELD_SELECT = `
          u.name as agent_name, f.area_measured_ha::float8 as area_measured_ha, f.area_declared_ha::float8 as area_declared_ha,
          to_char(f.sown_on, 'YYYY-MM-DD') as sown_on, f.irrigation, f.water_source,
          case when f.geom is null then 'none' else coalesce(s.status, 'waiting') end as status,
-         open_alerts(f.id, s.alerts) as alerts, coalesce(s.indicative, false) as indicative, s.last_ndvi,
+         open_alerts(f.id, s.alerts) as alerts, coalesce(s.indicative, false) as indicative, s.last_ndvi, s.bare_pct,
          st_asgeojson(f.geom)::jsonb as geometry, st_y(st_centroid(f.geom)) as center_lat, st_x(st_centroid(f.geom)) as center_lng,
          f.created_at
     from fields f

@@ -58,7 +58,9 @@ def process(conn: psycopg.Connection, job: dict, today: date | None = None, read
     if not f or f["geometry"] is None:
         return {"skipped": True, "reason": "champ sans contour"}
     start = (f["sown_on"] - timedelta(days=LOOKBACK)) if f["sown_on"] else today - timedelta(days=NO_SOWING_WINDOW_DAYS)
-    skip = {r["d"] for r in conn.execute("select scene_date::text as d from ndvi_points where field_id = %s", (f["id"],))}
+    # Images déjà mesurées : sautées, sauf une image claire d'avant le NDVI par pixel (spec #53), relue une fois.
+    skip = {r["d"] for r in conn.execute(
+        "select scene_date::text as d from ndvi_points where field_id = %s and (ndvi is null or px is not null)", (f["id"],))}
     items = find(f["geometry"], start, today)
 
     def safe_read(it):
@@ -75,25 +77,30 @@ def process(conn: psycopg.Connection, job: dict, today: date | None = None, read
         raise RuntimeError(f"aucune des {len(items)} scènes Sentinel-2 n'a pu être lue (réseau ou catalogue)")
     for p in (r for r in raw if isinstance(r, dict)):
         conn.execute(
-            """insert into ndvi_points (field_id, scene_date, ndvi, cloud_pct, pixels, scene_id, buffered) values (%s, %s, %s, %s, %s, %s, %s)
+            """insert into ndvi_points (field_id, scene_date, ndvi, cloud_pct, pixels, scene_id, buffered, px) values (%s, %s, %s, %s, %s, %s, %s, %s)
                on conflict (field_id, scene_date) do update set ndvi = excluded.ndvi, cloud_pct = excluded.cloud_pct,
-                 pixels = excluded.pixels, scene_id = excluded.scene_id, buffered = excluded.buffered""",
-            (f["id"], p["date"], p["ndvi"], p["cloud_pct"], p["pixels"], p["scene_id"], p["buffered"]))
+                 pixels = excluded.pixels, scene_id = excluded.scene_id, buffered = excluded.buffered, px = excluded.px""",
+            (f["id"], p["date"], p["ndvi"], p["cloud_pct"], p["pixels"], p["scene_id"], p["buffered"],
+             Jsonb(p["px"]) if p.get("px") is not None else None))
 
     series = conn.execute(
-        "select scene_date as date, ndvi, pixels, buffered from ndvi_points where field_id = %s and scene_date >= %s order by scene_date",
+        "select scene_date as date, ndvi, pixels, buffered, px from ndvi_points where field_id = %s and scene_date >= %s order by scene_date",
         (f["id"], start)).fetchall()
     clear = [p for p in series if p["ndvi"] is not None]
     buffered = all(p["buffered"] for p in clear) if clear else True
-    st = field_status(f["sown_on"], series, today, f["area_ha"], buffered)
+    cycle = conn.execute("select field_cycle_days(%s) as n", (f["id"],)).fetchone()["n"]
+    events = conn.execute("select kind, on_date, planned_on from field_harvest_events(%s)", (f["id"],)).fetchall()
+    st = field_status(f["sown_on"], series, today, f["area_ha"], buffered, cycle_days=cycle, harvest_events=events)
     conn.execute(
-        """insert into field_status (field_id, status, days_since_sowing, last_ndvi, last_scene_date, peak_ndvi, indicative, pixels, alerts, computed_at)
-           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+        """insert into field_status (field_id, status, days_since_sowing, last_ndvi, last_scene_date, peak_ndvi, indicative, pixels, alerts,
+                                     bare_pct, computed_at)
+           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
            on conflict (field_id) do update set status = excluded.status, days_since_sowing = excluded.days_since_sowing,
              last_ndvi = excluded.last_ndvi, last_scene_date = excluded.last_scene_date, peak_ndvi = excluded.peak_ndvi,
-             indicative = excluded.indicative, pixels = excluded.pixels, alerts = excluded.alerts, computed_at = now()""",
+             indicative = excluded.indicative, pixels = excluded.pixels, alerts = excluded.alerts, bare_pct = excluded.bare_pct,
+             computed_at = now()""",
         (f["id"], st["status"], st["days_since_sowing"], st["last_ndvi"], st["last_scene_date"], st["peak_ndvi"], st["indicative"],
-         clear[-1]["pixels"] if clear else None, Jsonb(st["alerts"])))
+         clear[-1]["pixels"] if clear else None, Jsonb(st["alerts"]), st["bare_pct"]))
     return {"status": st["status"], "new_scenes": len(items), "clear_scenes": len(clear), "alerts": [a["code"] for a in st["alerts"]]}
 
 

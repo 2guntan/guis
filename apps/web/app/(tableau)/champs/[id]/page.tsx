@@ -40,6 +40,9 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
     ['Surface déclarée', fmtHa(f.area_declared_ha)],
     ['Écart', gap?.text ?? '—'],
     ['Semis', f.sown_on ? `${fmtDay(f.sown_on)}${f.days_since_sowing != null && f.days_since_sowing >= 0 ? `, J+${f.days_since_sowing}` : ''}` : '—'],
+    ...(f.bare_pct != null && f.bare_pct > 0
+      ? ([['Surface dénudée', `${fmtNum(f.bare_pct, 0)} % (dernière image)`]] as [string, React.ReactNode][])
+      : []),
     ['Irrigation', f.irrigation ?? '—'],
     ['Source d’eau', f.water_source ?? '—'],
     ['Contour', f.contour?.length ? `${f.contour.length} sommets, ${fmtNum(f.perimeter_m, 0)} m de tour` : 'À relever'],

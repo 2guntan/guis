@@ -10,9 +10,11 @@ export const STATUS_FILL: Record<FieldStatus, string | null> = {
   growth: '#5E9B4E',
   peak: '#1F5E33',
   senescence: '#C9A24A',
+  ready: '#D9822B',
+  harvested: '#8C6E4E',
 };
 
-export const STATUS_ORDER: FieldStatus[] = ['none', 'waiting', 'bare', 'emergence', 'growth', 'peak', 'senescence'];
+export const STATUS_ORDER: FieldStatus[] = ['none', 'waiting', 'bare', 'emergence', 'growth', 'peak', 'senescence', 'ready', 'harvested'];
 
 export const STATUS_SHORT: Record<FieldStatus, string> = {
   none: 'Sans contour',
@@ -22,6 +24,8 @@ export const STATUS_SHORT: Record<FieldStatus, string> = {
   growth: 'En croissance',
   peak: 'Pic',
   senescence: 'Sénescence',
+  ready: 'Prêt à récolter',
+  harvested: 'Récolté',
 };
 
 /** Couleur d'une valeur de NDVI (vignettes « le champ à chaque passage »). */
@@ -39,6 +43,11 @@ export const ALERT_YELLOW = '#E0A100';
 export function alertTag(a: { code: string; message: string }): string {
   if (a.code === 'no_emergence') return 'Pas de levée à J+35';
   if (a.code === 'green_at_sowing') return 'Déjà vert au semis';
+  if (a.code === 'undeclared_harvest') {
+    const p = (a as { bare_pct?: number }).bare_pct;
+    const early = (a as { early?: boolean }).early;
+    return `${early ? 'Récolte prématurée' : 'Récolte'} non déclarée${p != null ? ` ${p} %` : ''}`;
+  }
   if (a.code === 'ndvi_drop') {
     const m = a.message.match(/de (\d+,\d+)/);
     return m ? `Baisse NDVI ${m[1]}` : 'Baisse NDVI';
@@ -53,6 +62,7 @@ export function alertSentence(a: { code: string; message: string }): string {
     return `Pas de levée ${d ? `${d[1]} jours` : '35 jours'} après le semis.`;
   }
   if (a.code === 'green_at_sowing') return 'Déjà vert à la date de semis déclarée. Vérifier la date ou le contour.';
+  if (a.code === 'undeclared_harvest') return a.message.replace(/, à vérifier sur le terrain$/, '.');
   if (a.code === 'ndvi_drop') {
     const m = a.message.match(/de (\d+,\d+)/);
     return `NDVI en baisse${m ? ` de ${m[1]}` : ''}. Stress hydrique ou maladie possible.`;

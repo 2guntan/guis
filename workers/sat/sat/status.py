@@ -5,6 +5,11 @@ La pomme de terre se cultive en contre-saison froide irriguée : sol nu au semis
 pic vers J+50 à J+70, sénescence ensuite, récolte vers J+90 à J+110.
 
 Les seuils sont des constantes du module : on les recalibrera sur les premiers champs suivis.
+
+Récoltes (spec #53, ADR-0007, docs/connaissances/pomme-de-terre-stades.md §2.9) : chaque image claire peut porter
+le NDVI de chaque pixel (`px`). Un pixel vert au pic (≥ 0,45) redevenu sol nu (≤ 0,25) est **dénudé** ; la
+**surface dénudée** est leur part parmi les pixels verts. Une surface dénudée d'au moins 15 % (et 5 pixels) sans
+récolte déclarée donne l'alerte « récolte non déclarée », dite prématurée avant la fin du cycle moins 15 jours.
 """
 
 from __future__ import annotations
@@ -23,8 +28,18 @@ GREEN_AT_SOWING = 0.40   # déjà vert au semis : alerte
 SOWING_WINDOW = 10       # image « au semis » : à ±10 jours
 LOOKBACK = 15            # la série commence 15 jours avant le semis
 INDICATIVE_HA = 0.1      # au-dessous : suivi indicatif (trop peu de pixels Sentinel-2)
+READY_MAX = 0.35         # après le pic, NDVI moyen à 0,35 ou moins : prêt à récolter (EOS : 0,30–0,35)
+PIXEL_GREEN = 0.45       # pixel vert au pic
+PIXEL_BARE = 0.25        # pixel redevenu sol nu
+HARVEST_MIN_PCT = 15.0   # surface dénudée qui déclenche l'alerte de récolte non déclarée
+HARVEST_MIN_PIXELS = 5   # … et au moins autant de pixels dénudés
+MIN_SEEN = 0.5           # part des pixels verts visibles sur l'image pour la juger
+DECLARED_BEFORE = 14     # une récolte déclarée jusqu'à 14 jours avant l'image couvre la surface dénudée
+EARLY_MARGIN = 15        # prématurée : plus de 15 jours avant la fin du cycle
+HAULM_GRACE = 7          # défanage : alerte suspendue jusqu'à la récolte prévue + 7 jours
+DEFAULT_CYCLE = 90
 
-STATUSES = ("waiting", "bare", "emergence", "growth", "peak", "senescence")
+STATUSES = ("waiting", "bare", "emergence", "growth", "peak", "senescence", "ready", "harvested")
 
 
 def _fr(x: float) -> str:
@@ -35,12 +50,75 @@ def _d(v) -> date:
     return v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
 
 
+def _bare_shares(after: list[dict], indicative: bool) -> list[tuple[dict, float, int]]:
+    """Surface dénudée de chaque image claire : [(image, %, pixels dénudés)].
+
+    Pixel par pixel quand les images portent `px` (pic de chaque pixel sur les images précédentes), sinon, et
+    toujours pour un champ indicatif, d'après le NDVI moyen (champ entier nu après un pic, ou rien)."""
+    out = []
+    peak_px: dict[str, float] = {}
+    peak_mean = 0.0
+    for p in after:
+        px = p.get("px")
+        if px and not indicative:
+            for k, v in px.items():
+                if v is not None and v > peak_px.get(k, -1.0):
+                    peak_px[k] = float(v)
+            green = [k for k, v in peak_px.items() if v >= PIXEL_GREEN]
+            seen = [k for k in green if px.get(k) is not None]
+            if green and len(seen) >= MIN_SEEN * len(green):
+                bare = sum(1 for k in seen if px[k] <= PIXEL_BARE)
+                out.append((p, 100.0 * bare / len(seen), bare))
+                continue
+        peak_mean = max(peak_mean, p["ndvi"])
+        whole = peak_mean >= GROWTH_MIN and p["ndvi"] <= PIXEL_BARE
+        n = int(p.get("pixels") or 0)
+        out.append((p, 100.0 if whole else 0.0, n if whole else 0))
+    return out
+
+
+def _harvest_alert(shares, sown: date | None, today: date, cycle_days: int, events: list[dict]) -> dict | None:
+    """Alerte « récolte non déclarée » d'après les surfaces dénudées et les récoltes déclarées ou défanages."""
+    ev = [{"kind": e["kind"], "on": _d(e["on_date"]) if e.get("on_date") else None,
+           "planned": _d(e["planned_on"]) if e.get("planned_on") else None} for e in events or []]
+    if any(e["kind"] == "harvest_full" for e in ev):
+        return None
+    for e in ev:
+        if e["kind"] == "haulm_killing" and e["planned"] and today <= e["planned"] + timedelta(days=HAULM_GRACE):
+            return None
+    partials = sorted(e["on"] for e in ev if e["kind"] == "harvest_partial" and e["on"])
+    covered = 0.0   # surface dénudée déjà couverte par une récolte partielle déclarée
+    hit = None
+    for p, pct, n in shares:
+        # Une récolte partielle déclarée au plus 14 jours avant l'image, ou après (agent hors ligne), couvre ce qui
+        # est dénudé à cette date ; une hausse de 15 points au-delà relance l'alerte.
+        if any(x >= p["date"] - timedelta(days=DECLARED_BEFORE) for x in partials):
+            covered = max(covered, pct)
+            continue
+        if pct - covered >= HARVEST_MIN_PCT and n >= HARVEST_MIN_PIXELS:
+            hit = (p, pct)
+            break
+    if not hit:
+        return None
+    p, pct = hit
+    day = (p["date"] - sown).days if sown else None
+    early = day is not None and day < cycle_days - EARLY_MARGIN
+    when = p["date"].strftime("%d/%m/%Y")
+    title = "Récolte prématurée non déclarée" if early else "Récolte non déclarée"
+    cycle = f", cycle de {cycle_days} jours" if early else ""
+    return {"code": "undeclared_harvest", "early": early, "bare_pct": round(pct), "date": p["date"].isoformat(), "day": day,
+            "message": f"{title} : {round(pct)} % du champ dénudé le {when}"
+                       f"{f' (J+{day}{cycle})' if day is not None else ''}, à vérifier sur le terrain"}
+
+
 def field_status(sown_on: date | str | None, series: list[dict], today: date, area_ha: float | None = None,
-                 buffered: bool = True) -> dict:
-    """`series` : [{date, ndvi (None si nuageux), …}]. Renvoie statut, jours depuis le semis, dernier NDVI, pic,
-    suivi indicatif et alertes [{code, message}]."""
+                 buffered: bool = True, cycle_days: int = DEFAULT_CYCLE, harvest_events: list[dict] | None = None) -> dict:
+    """`series` : [{date, ndvi (None si nuageux), px (NDVI par pixel, facultatif), …}]. `harvest_events` :
+    [{kind: harvest_partial | harvest_full | haulm_killing, on_date, planned_on}]. Renvoie statut, jours depuis
+    le semis, dernier NDVI, pic, surface dénudée, suivi indicatif et alertes [{code, message, …}]."""
     sown = _d(sown_on) if sown_on else None
-    clear = sorted(({"date": _d(p["date"]), "ndvi": float(p["ndvi"])} for p in series if p.get("ndvi") is not None),
+    clear = sorted(({"date": _d(p["date"]), "ndvi": float(p["ndvi"]), "px": p.get("px"), "pixels": p.get("pixels")}
+                    for p in series if p.get("ndvi") is not None),
                    key=lambda p: p["date"])
     if sown:
         clear = [p for p in clear if p["date"] >= sown - timedelta(days=LOOKBACK)]
@@ -55,6 +133,7 @@ def field_status(sown_on: date | str | None, series: list[dict], today: date, ar
         "last_scene_date": after[-1]["date"].isoformat() if after else None,
         "peak_ndvi": round(max(p["ndvi"] for p in after), 4) if after else None,
         "indicative": indicative,
+        "bare_pct": None,
         "alerts": [],
     }
 
@@ -81,7 +160,12 @@ def field_status(sown_on: date | str | None, series: list[dict], today: date, ar
     # Encore en nette montée (plus que la marge du pic depuis l'image précédente) : pas encore le pic.
     still_rising = len(after) >= 2 and last - after[-2]["ndvi"] >= PEAK_MARGIN
 
-    if peak >= GROWTH_MIN and after[-1]["date"] > peak_p["date"] and last <= peak - SENESCENCE_DROP:
+    past_peak = peak >= GROWTH_MIN and after[-1]["date"] > peak_p["date"]
+    if past_peak and len(after) >= 2 and after[-2]["date"] > peak_p["date"] and last <= BARE_MAX and after[-2]["ndvi"] <= BARE_MAX:
+        status = "harvested"
+    elif past_peak and last <= READY_MAX:
+        status = "ready"
+    elif past_peak and last <= peak - SENESCENCE_DROP:
         status = "senescence"
     # Sans date de semis, un pic se reconnaît à un plateau (deux images claires près du maximum).
     elif peak >= GROWTH_MIN and last >= peak - PEAK_MARGIN and not still_rising and (
@@ -99,6 +183,13 @@ def field_status(sown_on: date | str | None, series: list[dict], today: date, ar
     if days is not None and days >= EMERGENCE_DEADLINE and peak < BARE_MAX:
         out["alerts"].append({"code": "no_emergence",
                               "message": f"Pas de levée à J+{days} (NDVI maximal {_fr(peak)}) : semis non fait, échec ou mauvais contour"})
+
+    shares = _bare_shares(after, indicative)
+    out["bare_pct"] = round(shares[-1][1], 1) if shares else None
+    harvest = _harvest_alert(shares, sown, today, cycle_days, harvest_events or [])
+    if harvest:
+        out["alerts"].append(harvest)
+        return out   # la chute de NDVI qui accompagne une récolte n'est pas une seconde alerte
 
     # Alerte : chute de NDVI entre deux images claires consécutives, hors fin de cycle.
     for a, b in zip(after, after[1:]):
