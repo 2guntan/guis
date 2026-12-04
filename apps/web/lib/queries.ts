@@ -84,13 +84,25 @@ function bounds(total: number, page: number) {
   return { pages, page: p, offset: (p - 1) * PAGE_SIZE };
 }
 
+/**
+ * Ordre de la liste des champs (spec #52) : les champs où envoyer quelqu'un d'abord, alertes non vues seulement.
+ * 0 récolte prématurée non déclarée, 1 récolte non déclarée, 2 pas de levée, 3 chute de NDVI entre J+30 et J+70
+ * (tubérisation : le jour de l'image si l'alerte le porte, sinon le jour du dernier calcul), 4 le reste.
+ */
+const PRIORITY = `(select coalesce(min(case
+     when a->>'code' = 'undeclared_harvest' and coalesce((a->>'early')::boolean, false) then 0
+     when a->>'code' = 'undeclared_harvest' then 1
+     when a->>'code' = 'no_emergence' then 2
+     when a->>'code' = 'ndvi_drop' and coalesce((a->>'day')::int, s.days_since_sowing) between 30 and 70 then 3
+   end), 4) from jsonb_array_elements(open_alerts(f.id, s.alerts)) a)`;
+
 /** Une page de la liste des champs, avec les mêmes filtres que listFields. */
 export async function listFieldsPage(f: Filters = {}, page = 1): Promise<Page<FieldRow>> {
   const w = where(f);
   const total = (await one<{ n: number }>(`select count(*)::int as n from (${FIELD_SELECT}${w.sql}) x`, w.params))?.n ?? 0;
   const b = bounds(total, page);
   const rows = await query<FieldRow>(
-    `${FIELD_SELECT}${w.sql} order by p.last_name, p.first_name, f.created_at, f.id limit ${PAGE_SIZE} offset ${b.offset}`,
+    `${FIELD_SELECT}${w.sql} order by ${PRIORITY}, p.last_name, p.first_name, f.created_at, f.id limit ${PAGE_SIZE} offset ${b.offset}`,
     w.params,
   );
   return { rows, total, page: b.page, pages: b.pages };

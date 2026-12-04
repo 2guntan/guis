@@ -13,6 +13,7 @@ import { SEXES } from '@/lib/labels';
 import { maskCni } from '@/lib/cni';
 import { getField, getProducer, getProducerSeeds, ndviSeries, neighbours } from '@/lib/queries';
 import { can } from '@/lib/rights';
+import { probableStage } from '@/lib/stages';
 
 /** « Chute de NDVI : -0,16 en 10 jours » → titre « NDVI en baisse » et phrase « -0,16 en 10 jours. » */
 function alertParts(message: string): [string, string] {
@@ -33,6 +34,7 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
   const title = `${f.producer_name}${f.name ? `, ${f.name.charAt(0).toLowerCase()}${f.name.slice(1)}` : ''}`;
   const today = new Date().toISOString().slice(0, 10);
   const last = series.filter((p) => p.ndvi !== null).at(-1);
+  const stage = probableStage(f.status, f.days_since_sowing ?? null);
   const rows: [string, React.ReactNode][] = [
     ['Surface mesurée', <strong key="m">{fmtHa(f.area_measured_ha)}</strong>],
     ['Surface déclarée', fmtHa(f.area_declared_ha)],
@@ -184,6 +186,15 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
             </section>
           )}
 
+          {stage && (
+            <section className="card-b px-5 py-4" id="stade">
+              <p className="text-[15px] font-semibold">
+                {`${stage.label} probable${f.days_since_sowing != null ? ` (J+${f.days_since_sowing})` : ''}`}
+                <span className="ml-2 text-[13px] font-normal text-board-help">BBCH {stage.bbch}</span>
+              </p>
+              <p className="mt-1 text-[14px]">{stage.tip}</p>
+            </section>
+          )}
           <section className="card-b p-5" id="satellite">
             <div className="flex items-baseline justify-between gap-4">
               <h2 className="text-[18px] leading-6">NDVI depuis le semis</h2>

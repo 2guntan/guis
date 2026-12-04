@@ -105,7 +105,8 @@ def field_status(sown_on: date | str | None, series: list[dict], today: date, ar
         drop = a["ndvi"] - b["ndvi"]
         db = day_of(b)
         if drop > DROP_ALERT and (db is None or db < DROP_ALERT_UNTIL):
-            out["alerts"].append({"code": "ndvi_drop",
+            # « day » : jour de l'image depuis le semis, pour trier les chutes en pleine tubérisation (spec #52).
+            out["alerts"].append({"code": "ndvi_drop", "day": db,
                                   "message": f"Chute de NDVI de {_fr(drop)} entre le {a['date'].strftime('%d/%m')} et le "
                                              f"{b['date'].strftime('%d/%m/%Y')} : stress hydrique ou maladie, à vérifier"})
             break
