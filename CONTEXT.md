@@ -107,12 +107,25 @@ Nombre de jours entre le semis et la récolte normale d'une variété (90 jours 
 **Récolté** :
 **Champ** revenu à l'état de sol nu après le pic de végétation, sur deux images claires de suite.
 
-**Récolte prématurée probable** :
-**Champ** **récolté** d'après le satellite plus de 15 jours avant la fin du **cycle de la variété** ; à confirmer par une **visite de suivi**, car une culture morte (maladie, manque d'eau, animaux) donne la même image.
+**Surface dénudée** :
+Part d'un **champ**, en %, dont les pixels satellite étaient verts au pic de végétation et sont redevenus du sol nu ; elle mesure une récolte entière ou partielle.
+
+**Récolte déclarée** :
+Récolte d'un **champ** saisie par un **agent** lors d'une **visite de suivi** sur ce champ, avec son **poids récolté** ; un appel du producteur ne suffit pas.
+
+**Récolte non déclarée** :
+**Surface dénudée** d'au moins 15 % d'un **champ** sans **récolte déclarée** correspondante ; c'est une alerte à vérifier, jamais une accusation.
+_Éviter_ : vol, triche, récolte frauduleuse
+
+**Récolte prématurée** :
+**Récolte non déclarée** vue plus de 15 jours avant la fin du **cycle de la variété** ; elle est plus urgente.
 _Éviter_ : récolte précoce (une variété précoce n'est pas une anomalie)
 
+**Défanage** :
+Coupe des fanes une à deux semaines avant d'arracher les tubercules ; le champ paraît nu au satellite alors que la récolte n'est pas faite. L'agent le note lors d'une **visite de suivi**, avec la date de récolte prévue.
+
 **Courriel d'alertes** :
-Courriel quotidien, envoyé aux comptes **admin** et **coordinateur** qui ont une adresse, qui liste les nouvelles **récoltes prématurées probables**.
+Courriel quotidien, envoyé aux comptes **admin** et **coordinateur** qui ont une adresse, qui liste les nouvelles **récoltes non déclarées**.
 
 ### Visites
 
@@ -123,6 +136,12 @@ _Éviter_ : visite (seul), inspection, contrôle
 **Visite prévue** :
 **Visite de suivi** demandée pour un **champ** à un **agent de suivi** avant une date, par un **admin**, un **coordinateur**, ou automatiquement après une **récolte prématurée probable**.
 _Éviter_ : mission, tâche
+
+**Visite de récolte** :
+**Visite prévue** pour qu'un **agent** soit présent à la récolte et pèse le **poids récolté**.
+
+**Visite de vérification** :
+**Visite prévue** dans les 2 jours après une **récolte non déclarée**, dont l'agent note la cause : récolte confirmée, **défanage**, culture morte, contour faux ou récolte oubliée.
 
 **Visite vérifiée** :
 **Visite de suivi** dont la position, prise par le téléphone, est dans le **champ** ou à moins de 50 m de son contour.
@@ -154,7 +173,8 @@ Page imprimable du tableau de bord qui résume la campagne, en tout ou par **com
 - Un **champ** a de zéro à cinq **photos du champ**, chacune datée et géolocalisée ; l'agent peut en ajouter ou en retirer tant que la fiche est modifiable ; ce ne sont pas des photos de suivi de la culture (celles-là relèveront des visites, prévues plus tard)
 - La **surface déclarée** et la **surface validée** sont celles du **producteur** ; la **surface déclarée du champ** et la **surface mesurée** sont celles d'un **champ**
 - Un **champ** a zéro, une ou plusieurs **visites de suivi** ; une **visite prévue** est faite par la première **visite de suivi** du champ après sa création
-- Une **récolte prématurée probable** crée une **visite prévue** pour l'**agent de suivi** du champ
+- Un champ **prêt à récolter** crée une **visite de récolte** ; une **récolte non déclarée** crée une **visite de vérification** ; toutes deux vont à l'**agent de suivi** du champ
+- Une **récolte non déclarée** se ferme quand une **récolte déclarée** arrive ou quand la **visite de vérification** en donne la cause ; un **défanage** noté la suspend jusqu'à la date de récolte prévue plus 7 jours
 - Le **rendement** d'un **champ** est la somme de ses **poids récoltés** sur sa **surface mesurée**
 - Le **cycle de la variété** d'un **champ** est le plus court parmi les variétés des **remises** de son **producteur** (un champ ne porte pas de variété)
 - La comparaison utile : **surface déclarée** / **surface validée** / somme des **surfaces mesurées** des champs du producteur
@@ -170,7 +190,7 @@ Page imprimable du tableau de bord qui résume la campagne, en tout ou par **com
 
 - « visite » désignait à la fois la **visite de validation** (avant la campagne, par la coopérative) et le passage d'un agent Guis pendant la campagne. Tranché : **visite de validation** et **visite de suivi**.
 - « rendement » : le président veut un chiffre en t/ha. Tranché : la première campagne donne un **rendement** mesuré à partir du **poids récolté** ; la **vigueur** n'en est qu'un classement. Une estimation par satellite viendra après calibration.
-- « récolte prématurée » : le satellite ne voit qu'un champ redevenu nu. Tranché : **récolte prématurée probable**, confirmée ou non par une **visite de suivi**.
+- « récolte prématurée » : le but du président est d'éviter qu'un producteur récolte sans le dire et vende ailleurs, à n'importe quelle date. Tranché : l'alerte principale est la **récolte non déclarée** (satellite contre déclarations) ; **récolte prématurée** n'en est que la forme la plus urgente. Le satellite voit un sol nu, pas un vol : toute alerte est à vérifier.
 
 - « distribution » désignait à la fois la **dotation** et la **remise** (script `import-distributions`, table `seed_distributions`). Tranché : ce sont deux notions distinctes ; `seed_distributions` correspond aux **remises**.
 - « surface déclarée » désignait à la fois la surface totale du producteur (fiche de la coopérative) et celle d'un champ (saisie dans l'app). Tranché : **surface déclarée** (producteur) et **surface déclarée du champ**.
