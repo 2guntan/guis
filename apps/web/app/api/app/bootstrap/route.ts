@@ -24,7 +24,7 @@ function appVersions() {
 export const GET = handle(async (_req, user) => {
   const scope = scopeParams(user);
   await query('update users set last_sync_at = now() where id = $1', [user.id]);
-  const [villages, varieties, communes, producers, seeds, fields] = await Promise.all([
+  const [villages, varieties, communes, producers, seeds, fields, plannedVisits] = await Promise.all([
     query<{ name: string }>('select name from villages order by name'),
     query<{ name: string }>('select name from varieties order by name'),
     query<{ commune: string }>(
@@ -51,6 +51,15 @@ export const GET = handle(async (_req, user) => {
          from fields f join producers p on p.id = f.producer_id where ${VISIBLE_PRODUCERS} order by f.created_at`,
       scope,
     ),
+    // Visites prévues encore à faire (spec #54) : celles de l'agent et celles sans agent ; toutes pour l'admin.
+    query(
+      `select v.id, v.field_id, f.producer_id, to_char(v.due_on, 'YYYY-MM-DD') as due_on, v.reason, v.note,
+              to_char(v.alert_date, 'YYYY-MM-DD') as alert_date, v.agent_id
+         from planned_visits v join fields f on f.id = v.field_id join producers p on p.id = f.producer_id
+        where v.done_visit_id is null and ${VISIBLE_PRODUCERS} and ($2::boolean or v.agent_id is null or v.agent_id = $1::uuid)
+        order by v.due_on, v.created_at`,
+      scope,
+    ),
   ]);
   return json({
     user: { ...user, communes: communes.map((c) => c.commune) },
@@ -63,6 +72,7 @@ export const GET = handle(async (_req, user) => {
     producers,
     seeds,
     fields,
+    planned_visits: plannedVisits,
     server_time: new Date().toISOString(),
     app: appVersions(),
   });

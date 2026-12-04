@@ -9,6 +9,8 @@ import { can } from '@/lib/rights';
 import { StatusMark, Tag } from '@/components/StatusBadge';
 import { STATUS_ORDER, STATUS_SHORT, alertTag } from '@/lib/design';
 import { fmtDay, fmtGap, fmtHa } from '@/lib/format';
+import { PlanVisitForm } from '@/components/dashboard/VisitBits';
+import { visitAgents } from '@/lib/visit-queries';
 import { filterOptions, kpis, listFieldsPage, PAGE_SIZE, pageNumber, sparkSeries, type Filters } from '@/lib/queries';
 
 export const metadata: Metadata = { title: 'Champs' };
@@ -20,6 +22,10 @@ export default async function FieldsPage({ searchParams }: { searchParams: Promi
   const [list, opts, k] = await Promise.all([listFieldsPage(sp, pageNumber(sp.page)), filterOptions(), kpis()]);
   const fields = list.rows;
   const sparks = await sparkSeries(fields.map((f) => f.id));
+  const agents = can(user, 'plan_visits') ? await visitAgents() : [];
+  const filters = Object.fromEntries(
+    (['q', 'village', 'agent', 'statut', 'alerte'] as const).filter((k) => typeof sp[k] === 'string' && sp[k]).map((k) => [k, sp[k] as string]),
+  );
   const exportQs = new URLSearchParams(Object.entries(sp).filter(([key, v]) => key !== 'page' && typeof v === 'string' && v) as [string, string][]).toString();
   return (
     <div>
@@ -37,6 +43,15 @@ export default async function FieldsPage({ searchParams }: { searchParams: Promi
         check={{ key: 'alerte', label: `À vérifier seulement (${k.alerts})` }}
         count={rangeLabel(list.page, PAGE_SIZE, list.total, ['champ', 'champs'])}
       />
+      {can(user, 'plan_visits') && list.total > 0 && (
+        <details className="border-t border-line bg-white px-6 py-3">
+          <summary className="cursor-pointer text-[14px] font-semibold">{`Prévoir une visite pour ces ${list.total} champ${list.total > 1 ? 's' : ''}`}</summary>
+          <p className="mt-2 text-[13px] text-board-muted">Tous les champs des filtres en cours, pas seulement cette page. Un champ qui a déjà une visite prévue est sauté.</p>
+          <div className="mt-3">
+            <PlanVisitForm action="/api/visites" agents={agents} hidden={filters} label="Prévoir les visites" />
+          </div>
+        </details>
+      )}
       <div className="overflow-x-auto border-t border-line">
         <table className="w-full min-w-[1080px] text-[14px]">
           <thead className="bg-[#F4F6F2] text-left text-[13px] text-board-muted">

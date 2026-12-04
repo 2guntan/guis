@@ -35,6 +35,18 @@ const LABELS: Record<string, string> = {
   irrigation: 'Irrigation',
   water_source: 'Source d’eau',
   base_edited_at: 'Date de modification',
+  // Visite de suivi
+  field_id: 'Champ',
+  visited_at: 'Heure de la visite',
+  stage: 'Stade observé',
+  harvest: 'Récolte',
+  bags: 'Nombre de sacs',
+  bag_kg: 'Poids d’un sac (kg)',
+  harvested_on: 'Date de récolte',
+  planned_harvest_on: 'Date de récolte prévue',
+  cause: 'Cause',
+  note: 'Note',
+  due_on: 'Date prévue',
   // Tableau de bord
   name: 'Nom',
   role: 'Profil',

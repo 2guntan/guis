@@ -101,7 +101,10 @@ def process(conn: psycopg.Connection, job: dict, today: date | None = None, read
              computed_at = now()""",
         (f["id"], st["status"], st["days_since_sowing"], st["last_ndvi"], st["last_scene_date"], st["peak_ndvi"], st["indicative"],
          clear[-1]["pixels"] if clear else None, Jsonb(st["alerts"]), st["bare_pct"]))
-    return {"status": st["status"], "new_scenes": len(items), "clear_scenes": len(clear), "alerts": [a["code"] for a in st["alerts"]]}
+    # Visites automatiques (spec #54) : visite de récolte, visite de vérification d'une récolte non déclarée.
+    planned = conn.execute("select plan_auto_visits(%s) as n", (f["id"],)).fetchone()["n"]
+    return {"status": st["status"], "new_scenes": len(items), "clear_scenes": len(clear), "alerts": [a["code"] for a in st["alerts"]],
+            "planned_visits": planned}
 
 
 def daily(conn: psycopg.Connection, now: datetime | None = None) -> int | None:

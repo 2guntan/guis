@@ -69,6 +69,12 @@ export async function listFields(f: Filters = {}) {
   return query<FieldRow>(`${FIELD_SELECT}${w.sql} order by p.last_name, p.first_name, f.created_at`, w.params);
 }
 
+/** Identifiants des champs qui répondent aux filtres de la liste (visites prévues en lot, spec #54). */
+export async function fieldIdsMatching(f: Filters = {}) {
+  const w = where(f);
+  return (await query<{ id: string }>(`select x.id from (${FIELD_SELECT}${w.sql}) x`, w.params)).map((r) => r.id);
+}
+
 /** Pagination des listes du tableau de bord : 50 lignes par page, numéro de page dans l'URL (`?page=`). */
 export const PAGE_SIZE = 50;
 export type Page<T> = { rows: T[]; total: number; page: number; pages: number };

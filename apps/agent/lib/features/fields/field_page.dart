@@ -13,6 +13,7 @@ import '../../ui/confirm.dart';
 import '../../ui/dates.dart';
 import '../../ui/field_photos.dart';
 import '../../ui/theme.dart';
+import '../visits/visit_page.dart';
 import 'field_walk_page.dart';
 
 /// Fiche d'un champ (maquette android/05) : contour, surface déclarée, semis, irrigation, source d'eau, photos.
@@ -260,6 +261,24 @@ class _FieldPageState extends State<FieldPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Champ déjà enregistré : visite de suivi (spec #54), avec la visite prévue s'il y en a une.
+                if (widget.field != null) ...[
+                  OutlinedButton.icon(
+                    key: const Key('new-visit'),
+                    onPressed: () {
+                      final planned = s.plannedFor(widget.field!.id);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => VisitPage(services: s, field: s.fields[_id] ?? widget.field!, planned: planned.firstOrNull),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.event_available_outlined),
+                    label: Text(s.plannedFor(widget.field!.id).isEmpty ? 'Nouvelle visite' : 'Faire la visite prévue'),
+                  ),
+                  const SizedBox(height: 24),
+                ],
                 const FieldLabel('Nom du champ'),
                 TextFormField(key: const Key('field-name'), controller: _name, validator: (v) => tooLong(v, Limits.name)),
                 const SizedBox(height: 24),

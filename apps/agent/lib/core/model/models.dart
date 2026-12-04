@@ -346,3 +346,134 @@ class Field {
     editedAt: _s(j['edited_at']),
   );
 }
+
+/// Visite prévue d'un champ (spec 2guntan/guis#54) : reçue du serveur ; la prochaine visite du champ la fait.
+class PlannedVisit {
+  const PlannedVisit({required this.id, required this.fieldId, required this.producerId, required this.dueOn, required this.reason, this.note});
+
+  final String id;
+  final String fieldId;
+  final String producerId;
+
+  /// `AAAA-MM-JJ`.
+  final String dueOn;
+
+  /// `manual`, `harvest` (visite de récolte) ou `verification` (récolte non déclarée à vérifier).
+  final String reason;
+  final String? note;
+
+  static const reasons = {'manual': 'Visite prévue', 'harvest': 'Visite de récolte', 'verification': 'Visite de vérification'};
+
+  String get reasonLabel => reasons[reason] ?? 'Visite prévue';
+
+  /// En retard : la date prévue est passée.
+  bool lateOn(DateTime today) {
+    final d = DateTime.tryParse(dueOn);
+    return d != null && d.isBefore(DateTime(today.year, today.month, today.day));
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'field_id': fieldId, 'producer_id': producerId, 'due_on': dueOn, 'reason': reason, 'note': note};
+
+  factory PlannedVisit.fromJson(Map<String, dynamic> j) => PlannedVisit(
+    id: j['id'] as String,
+    fieldId: j['field_id'] as String,
+    producerId: j['producer_id'] as String,
+    dueOn: j['due_on'] as String,
+    reason: j['reason'] as String? ?? 'manual',
+    note: _s(j['note']),
+  );
+}
+
+/// Stade observé d'une visite : 7 choix, du semis à la récolte (docs/connaissances/pomme-de-terre-stades.md §4.1).
+const observedStages = {
+  'not_emerged': 'Pas encore levé',
+  'leaves': 'Levée, premières feuilles',
+  'cover': 'Plantes qui se touchent',
+  'buds': 'Boutons floraux',
+  'flowering': 'Floraison',
+  'yellowing': 'Feuillage qui jaunit',
+  'dry': 'Fanes sèches ou récolté',
+};
+
+/// Cause donnée par une visite de vérification (récolte non déclarée).
+const verificationCauses = {
+  'harvest_confirmed': 'Récolte confirmée, non déclarée',
+  'haulm_killing': 'Défanage',
+  'crop_dead': 'Culture morte',
+  'wrong_contour': 'Contour faux',
+  'harvest_forgotten': 'Récolte oubliée dans l\'app',
+};
+
+/// Visite de suivi saisie par l'agent (spec 2guntan/guis#54, ADR-0006). Jamais modifiée après envoi.
+class Visit {
+  const Visit({
+    required this.id,
+    required this.fieldId,
+    required this.visitedAt,
+    required this.stage,
+    required this.photoId,
+    this.lat,
+    this.lng,
+    this.accuracyM,
+    this.hilled,
+    this.leavesEaten,
+    this.leafSpots,
+    this.irrigationStopped,
+    this.harvest = 'no',
+    this.bags,
+    this.bagKg,
+    this.harvestedOn,
+    this.haulmKilled = false,
+    this.plannedHarvestOn,
+    this.cause,
+    this.note,
+    this.plannedVisitId,
+  });
+
+  final String id;
+  final String fieldId;
+  final DateTime visitedAt;
+  final String stage;
+  final String photoId;
+  final double? lat;
+  final double? lng;
+  final double? accuracyM;
+  final bool? hilled;
+
+  /// `none`, `lt10`, `ge10`.
+  final String? leavesEaten;
+  final bool? leafSpots;
+  final bool? irrigationStopped;
+
+  /// `no`, `partial`, `full`.
+  final String harvest;
+  final int? bags;
+  final double? bagKg;
+  final String? harvestedOn;
+  final bool haulmKilled;
+  final String? plannedHarvestOn;
+  final String? cause;
+  final String? note;
+  final String? plannedVisitId;
+
+  Map<String, dynamic> toPayload() => {
+    'field_id': fieldId,
+    'visited_at': visitedAt.toUtc().toIso8601String(),
+    'lat': lat,
+    'lng': lng,
+    'accuracy_m': accuracyM,
+    'stage': stage,
+    'hilled': hilled,
+    'leaves_eaten': leavesEaten,
+    'leaf_spots': leafSpots,
+    'irrigation_stopped': irrigationStopped,
+    'harvest': harvest,
+    if (harvest != 'no') ...{'bags': bags, 'bag_kg': bagKg, 'harvested_on': harvestedOn},
+    'haulm_killed': haulmKilled,
+    if (haulmKilled) 'planned_harvest_on': plannedHarvestOn,
+    'cause': cause,
+    'note': note,
+    'photo_id': photoId,
+    'planned_visit_id': plannedVisitId,
+  };
+}

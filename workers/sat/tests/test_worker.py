@@ -167,3 +167,25 @@ def test_recolte_non_declaree_ecrite_avec_le_cycle_de_la_variete(conn):
     a = next(x for x in st["alerts"] if x["code"] == "undeclared_harvest")
     assert a["early"] is False, "J+60 ≥ 70 − 15 : pas prématurée pour une variété de 70 jours"
     assert st["bare_pct"] == 100
+
+
+def test_visite_de_verification_prevue_puis_recolte_declaree(conn):
+    """Spec #54 : une récolte non déclarée prévoit une visite de vérification ; la récolte déclarée dans une visite
+    (lue par field_harvest_events) fait tomber l'alerte au calcul suivant, que la visite relance."""
+    fid = add_field(conn)
+    find, read = fake({5: 0.14, 30: 0.4, 45: 0.7, 55: 0.72, 60: 0.12})
+    today = SOWN + timedelta(days=61)
+    main.run_job(conn, conn.execute("select * from claim_jobs('test', 5)").fetchone(), today=today, find=find, read=read)
+    pv = conn.execute("select reason, alert_date from planned_visits where field_id = %s order by reason", (fid,)).fetchall()
+    assert [(p["reason"], p["alert_date"]) for p in pv] == [("harvest", None), ("verification", SOWN + timedelta(days=60))]
+
+    vid = uuid.uuid4()
+    conn.execute(
+        """insert into visits (id, field_id, visited_at, proof, stage, harvest, bags, bag_kg, harvested_on, photo_id)
+           values (%s, %s, now(), 'verified', 'dry', 'full', 40, 50, %s, %s)""", (vid, fid, SOWN + timedelta(days=59), uuid.uuid4()))
+    assert {p["done_visit_id"] for p in conn.execute("select done_visit_id from planned_visits where field_id = %s", (fid,))} == {vid}
+    job = conn.execute("select * from claim_jobs('test', 5)").fetchone()
+    assert job and job["field_id"] == fid, "la visite relance le calcul du champ"
+    main.run_job(conn, job, today=today, find=find, read=read)
+    st = conn.execute("select alerts from field_status where field_id = %s", (fid,)).fetchone()
+    assert "undeclared_harvest" not in [a["code"] for a in st["alerts"]]

@@ -5,6 +5,7 @@ import '../../core/services.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
 import '../update_page.dart';
+import '../visits/visits_page.dart';
 import 'producer_page.dart';
 
 /// Accueil (maquettes android/02*) et état de la synchronisation.
@@ -131,6 +132,18 @@ class _ProducersPageState extends State<ProducersPage> {
             title: const Text('Producteurs'),
             toolbarHeight: 72,
             actions: [
+              IconButton(
+                key: const Key('visits'),
+                tooltip: 'Visites prévues',
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VisitsPage(services: s))),
+                icon: Badge(
+                  isLabelVisible: s.plannedList.isNotEmpty,
+                  backgroundColor: s.plannedList.any((v) => v.lateOn(DateTime.now())) ? GuisColors.clay : GuisColors.ochre,
+                  textColor: Colors.white,
+                  label: Text('${s.plannedList.length}'),
+                  child: const Icon(Icons.event_note_outlined, color: Colors.white, size: 28),
+                ),
+              ),
               IconButton(
                 key: const Key('sync'),
                 tooltip: 'Synchroniser',
