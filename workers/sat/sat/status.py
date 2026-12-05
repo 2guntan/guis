@@ -38,8 +38,26 @@ DECLARED_BEFORE = 14     # une récolte déclarée jusqu'à 14 jours avant l'ima
 EARLY_MARGIN = 15        # prématurée : plus de 15 jours avant la fin du cycle
 HAULM_GRACE = 7          # défanage : alerte suspendue jusqu'à la récolte prévue + 7 jours
 DEFAULT_CYCLE = 90
+SLOW_GROWTH_FROM = 40    # croissance en retard (spec #57) : image claire entre J+40…
+SLOW_GROWTH_UNTIL = 60   # … et J+60
+SLOW_GROWTH_GAP = 0.15   # … à plus de 0,15 sous la courbe attendue ; alerte activée seulement après calibration
+
+# Courbe NDVI attendue (jour depuis le semis, NDVI) : la même que apps/web/lib/expected.ts (test de cohérence).
+# À recalibrer avec `python -m sat.calibrate` quand au moins 30 champs ont dépassé J+60.
+EXPECTED_KNOTS = [(-15, 0.15), (0, 0.15), (20, 0.2), (30, 0.35), (50, 0.7), (70, 0.72), (90, 0.5), (110, 0.3)]
 
 STATUSES = ("waiting", "bare", "emergence", "growth", "peak", "senescence", "ready", "harvested")
+
+
+def expected_ndvi(day: float) -> float:
+    """NDVI attendu à J+day (interpolation linéaire entre les points de la courbe)."""
+    k = EXPECTED_KNOTS
+    if day <= k[0][0]:
+        return k[0][1]
+    for (d0, v0), (d1, v1) in zip(k, k[1:]):
+        if day <= d1:
+            return v0 + (v1 - v0) * (day - d0) / (d1 - d0)
+    return k[-1][1]
 
 
 def _fr(x: float) -> str:
@@ -112,10 +130,12 @@ def _harvest_alert(shares, sown: date | None, today: date, cycle_days: int, even
 
 
 def field_status(sown_on: date | str | None, series: list[dict], today: date, area_ha: float | None = None,
-                 buffered: bool = True, cycle_days: int = DEFAULT_CYCLE, harvest_events: list[dict] | None = None) -> dict:
+                 buffered: bool = True, cycle_days: int = DEFAULT_CYCLE, harvest_events: list[dict] | None = None,
+                 slow_growth: bool = False) -> dict:
     """`series` : [{date, ndvi (None si nuageux), px (NDVI par pixel, facultatif), …}]. `harvest_events` :
     [{kind: harvest_partial | harvest_full | haulm_killing, on_date, planned_on}]. Renvoie statut, jours depuis
-    le semis, dernier NDVI, pic, surface dénudée, suivi indicatif et alertes [{code, message, …}]."""
+    le semis, dernier NDVI, pic, durée verte, surface dénudée, suivi indicatif et alertes [{code, message, …}].
+    `slow_growth` : alerte « croissance en retard », seulement une fois la courbe attendue calibrée (spec #57)."""
     sown = _d(sown_on) if sown_on else None
     clear = sorted(({"date": _d(p["date"]), "ndvi": float(p["ndvi"]), "px": p.get("px"), "pixels": p.get("pixels")}
                     for p in series if p.get("ndvi") is not None),
@@ -134,6 +154,7 @@ def field_status(sown_on: date | str | None, series: list[dict], today: date, ar
         "peak_ndvi": round(max(p["ndvi"] for p in after), 4) if after else None,
         "indicative": indicative,
         "bare_pct": None,
+        "green_days": None,
         "alerts": [],
     }
 
@@ -152,6 +173,11 @@ def field_status(sown_on: date | str | None, series: list[dict], today: date, ar
 
     if not after:
         return out
+
+    # Durée verte (spec #57) : jours entre la première et la dernière image claire à NDVI ≥ 0,45, gardée pour
+    # estimer le rendement à la campagne suivante avec le pic et les poids récoltés.
+    green = [p["date"] for p in after if p["ndvi"] >= GROWTH_MIN]
+    out["green_days"] = (green[-1] - green[0]).days if green else None
 
     last = after[-1]["ndvi"]
     peak_p = max(after, key=lambda p: p["ndvi"])
@@ -190,6 +216,18 @@ def field_status(sown_on: date | str | None, series: list[dict], today: date, ar
     if harvest:
         out["alerts"].append(harvest)
         return out   # la chute de NDVI qui accompagne une récolte n'est pas une seconde alerte
+
+    # Alerte : croissance en retard, d'après la dernière image claire entre J+40 et J+60 (après calibration).
+    if slow_growth and sown:
+        window = [p for p in after if SLOW_GROWTH_FROM <= day_of(p) <= SLOW_GROWTH_UNTIL]
+        if window:
+            p = window[-1]
+            d = day_of(p)
+            gap = expected_ndvi(d) - p["ndvi"]
+            if gap > SLOW_GROWTH_GAP:
+                out["alerts"].append({"code": "slow_growth", "day": d,
+                                      "message": f"Croissance en retard : NDVI {_fr(p['ndvi'])} à J+{d}, {_fr(gap)} sous la courbe attendue, "
+                                                 "à vérifier (irrigation, levée, maladie)"})
 
     # Alerte : chute de NDVI entre deux images claires consécutives, hors fin de cycle.
     for a, b in zip(after, after[1:]):

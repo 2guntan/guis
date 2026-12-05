@@ -43,6 +43,7 @@ export const ALERT_YELLOW = '#E0A100';
 export function alertTag(a: { code: string; message: string }): string {
   if (a.code === 'no_emergence') return 'Pas de levée à J+35';
   if (a.code === 'green_at_sowing') return 'Déjà vert au semis';
+  if (a.code === 'slow_growth') return 'Croissance en retard';
   if (a.code === 'undeclared_harvest') {
     const p = (a as { bare_pct?: number }).bare_pct;
     const early = (a as { early?: boolean }).early;
@@ -63,6 +64,7 @@ export function alertSentence(a: { code: string; message: string }): string {
   }
   if (a.code === 'green_at_sowing') return 'Déjà vert à la date de semis déclarée. Vérifier la date ou le contour.';
   if (a.code === 'undeclared_harvest') return a.message.replace(/, à vérifier sur le terrain$/, '.');
+  if (a.code === 'slow_growth') return a.message.replace(/^Croissance en retard : /, 'Croissance en retard : ').replace(/, à vérifier .*$/, '.');
   if (a.code === 'ndvi_drop') {
     const m = a.message.match(/de (\d+,\d+)/);
     return `NDVI en baisse${m ? ` de ${m[1]}` : ''}. Stress hydrique ou maladie possible.`;

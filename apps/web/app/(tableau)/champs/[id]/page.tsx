@@ -25,6 +25,8 @@ function alertParts(message: string): [string, string] {
   return [title.replace(/^Chute de NDVI/, 'NDVI en baisse'), body ? `${body.charAt(0).toUpperCase()}${body.slice(1)}.` : ''];
 }
 
+const VIGOUR: Record<number, string> = { 1: 'Faible', 2: 'Moyenne', 3: 'Forte' };
+
 // W4 « Fiche champ » (docs/design/web/w4-fiche-champ.png).
 export default async function FieldPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ vu?: string; prevue?: string }> }) {
   const { id } = await params;
@@ -54,6 +56,13 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
     ['Semis', f.sown_on ? `${fmtDay(f.sown_on)}${f.days_since_sowing != null && f.days_since_sowing >= 0 ? `, J+${f.days_since_sowing}` : ''}` : '—'],
     ...(f.bare_pct != null && f.bare_pct > 0
       ? ([['Surface dénudée', `${fmtNum(f.bare_pct, 0)} % (dernière image)`]] as [string, React.ReactNode][])
+      : []),
+    // Vigueur (spec #57) : pic NDVI classé contre les champs de la campagne qui ont passé leur pic. Pas un rendement.
+    ...(f.vigour_tier != null
+      ? ([[
+          'Vigueur',
+          `${VIGOUR[f.vigour_tier]} (pic NDVI ${fmtNum(f.peak_ndvi, 2)}, ${f.vigour_peers} champs comparés)`,
+        ]] as [string, React.ReactNode][])
       : []),
     ['Irrigation', f.irrigation ?? '—'],
     ['Source d’eau', f.water_source ?? '—'],

@@ -28,6 +28,8 @@ from .status import LOOKBACK, field_status
 
 READ_THREADS = int(os.environ.get("SAT_READ_THREADS", "4"))
 DAILY_HOUR_UTC = int(os.environ.get("SAT_DAILY_HOUR_UTC", "4"))
+# Alerte « croissance en retard » (spec #57) : à activer (SAT_SLOW_GROWTH=1) une fois la courbe attendue calibrée.
+SLOW_GROWTH = os.environ.get("SAT_SLOW_GROWTH", "").strip() == "1"
 NO_SOWING_WINDOW_DAYS = 120   # champ sans date de semis : les 120 derniers jours
 
 
@@ -90,17 +92,18 @@ def process(conn: psycopg.Connection, job: dict, today: date | None = None, read
     buffered = all(p["buffered"] for p in clear) if clear else True
     cycle = conn.execute("select field_cycle_days(%s) as n", (f["id"],)).fetchone()["n"]
     events = conn.execute("select kind, on_date, planned_on from field_harvest_events(%s)", (f["id"],)).fetchall()
-    st = field_status(f["sown_on"], series, today, f["area_ha"], buffered, cycle_days=cycle, harvest_events=events)
+    st = field_status(f["sown_on"], series, today, f["area_ha"], buffered, cycle_days=cycle, harvest_events=events, slow_growth=SLOW_GROWTH)
     conn.execute(
         """insert into field_status (field_id, status, days_since_sowing, last_ndvi, last_scene_date, peak_ndvi, indicative, pixels, alerts,
-                                     bare_pct, computed_at)
-           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+                                     bare_pct, green_days, computed_at)
+           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
            on conflict (field_id) do update set status = excluded.status, days_since_sowing = excluded.days_since_sowing,
              last_ndvi = excluded.last_ndvi, last_scene_date = excluded.last_scene_date, peak_ndvi = excluded.peak_ndvi,
              indicative = excluded.indicative, pixels = excluded.pixels, alerts = excluded.alerts, bare_pct = excluded.bare_pct,
+             green_days = excluded.green_days,
              computed_at = now()""",
         (f["id"], st["status"], st["days_since_sowing"], st["last_ndvi"], st["last_scene_date"], st["peak_ndvi"], st["indicative"],
-         clear[-1]["pixels"] if clear else None, Jsonb(st["alerts"]), st["bare_pct"]))
+         clear[-1]["pixels"] if clear else None, Jsonb(st["alerts"]), st["bare_pct"], st["green_days"]))
     # Visites automatiques (spec #54) : visite de récolte, visite de vérification d'une récolte non déclarée.
     planned = conn.execute("select plan_auto_visits(%s) as n", (f["id"],)).fetchone()["n"]
     return {"status": st["status"], "new_scenes": len(items), "clear_scenes": len(clear), "alerts": [a["code"] for a in st["alerts"]],

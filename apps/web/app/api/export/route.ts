@@ -54,6 +54,16 @@ export const GET = handle(async (req, user) => {
       )
     ).map((h) => [h.field_id, h]),
   );
+  // Pic, durée verte et vigueur (spec #57) : gardés pour estimer le rendement à la campagne suivante.
+  const vigour = new Map(
+    (
+      await query<{ field_id: string; peak_ndvi: number | null; green_days: number | null; tier: number | null }>(
+        `select s.field_id, s.peak_ndvi, s.green_days, (select tier from field_vigour(s.field_id)) as tier
+           from field_status s where s.field_id = any($1::uuid[])`,
+        [fieldIds],
+      )
+    ).map((v) => [v.field_id, v]),
+  );
   const visits = await query<{
     visited_at: Date; producer: string; field_name: string | null; village: string | null; agent: string | null; proof: keyof typeof PROOF_LABELS;
     distance_m: number | null; stage: keyof typeof OBSERVED_STAGES; harvest: string; bags: number | null; bag_kg: number | null; harvest_kg: number | null;
@@ -131,6 +141,9 @@ export const GET = handle(async (req, user) => {
     { header: 'Récolte déclarée', key: 'harvest', width: 14 },
     { header: 'Poids récolté (kg)', key: 'harvest_kg', width: 14, numFmt: '#,##0' },
     { header: 'Rendement (t/ha)', key: 'yield', width: 12, numFmt: '0.0' },
+    { header: 'Pic NDVI', key: 'peak_ndvi', width: 10, numFmt: '0.00' },
+    { header: 'Durée verte (jours)', key: 'green_days', width: 12 },
+    { header: 'Vigueur', key: 'vigour', width: 10 },
   ]);
   for (const f of fields) {
     wf.addRow({
@@ -143,6 +156,9 @@ export const GET = handle(async (req, user) => {
       harvest: harvests.get(f.id) ? (harvests.get(f.id)!.full ? 'Complète' : 'Partielle') : 'Non',
       harvest_kg: harvests.get(f.id)?.kg ?? null,
       yield: harvests.get(f.id)?.full && f.area_measured_ha ? harvests.get(f.id)!.kg / 1000 / f.area_measured_ha : null,
+      peak_ndvi: vigour.get(f.id)?.peak_ndvi ?? null,
+      green_days: vigour.get(f.id)?.green_days ?? null,
+      vigour: ({ 1: 'Faible', 2: 'Moyenne', 3: 'Forte' } as Record<number, string>)[vigour.get(f.id)?.tier ?? 0] ?? null,
     });
   }
 

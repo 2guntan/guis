@@ -125,6 +125,10 @@ export async function getField(id: string) {
       inner: unknown;
       days_since_sowing: number | null;
       reviewed_alerts: { code: string; message: string; reviewed_at: string; reviewed_by: string | null }[];
+      peak_ndvi: number | null;
+      green_days: number | null;
+      vigour_tier: number | null;
+      vigour_peers: number | null;
     }
   >(
     `${FIELD_SELECT.replace(
@@ -133,7 +137,8 @@ export async function getField(id: string) {
                           from photos ph where ph.id = any(f.photo_ids)), '[]'::jsonb) as photos,
               f.contour, st_perimeter(f.geom::geography) as perimeter_m,
               st_asgeojson(st_buffer(f.geom::geography, -5)::geometry)::jsonb as inner,
-              (current_date - f.sown_on) as days_since_sowing,
+              (current_date - f.sown_on) as days_since_sowing, s.peak_ndvi, s.green_days,
+              (select tier from field_vigour(f.id)) as vigour_tier, (select peers from field_vigour(f.id)) as vigour_peers,
               coalesce((select jsonb_agg(jsonb_build_object('code', a->>'code', 'message', a->>'message', 'reviewed_at', r.reviewed_at, 'reviewed_by', ru.name) order by r.reviewed_at desc)
                           from jsonb_array_elements(coalesce(s.alerts, '[]'::jsonb)) a
                           join alert_reviews r on r.field_id = f.id and r.code = a->>'code'

@@ -34,4 +34,5 @@ export const ALERTS = {
   ndvi_drop: 'Chute de NDVI',
   green_at_sowing: 'Déjà vert au semis',
   undeclared_harvest: 'Récolte non déclarée',
+  slow_growth: 'Croissance en retard',
 } as const;
