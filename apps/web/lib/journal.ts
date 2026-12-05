@@ -18,9 +18,10 @@ export const ACTIONS = [
   'producer_create', 'producer_update', 'field_create', 'field_update', 'photo_add', 'photo_remove',
   'attribution_add', 'attribution_remove', 'duplicate_decide', 'alerts_review', 'export',
   'user_create', 'user_update', 'user_role', 'user_reset', 'user_deactivate', 'user_reactivate', 'user_delete',
+  'visit_create', 'visit_plan',
 ] as const;
 export type JournalAction = (typeof ACTIONS)[number];
-export type ObjectType = 'user' | 'producer' | 'field' | 'photo' | 'duplicate' | 'commune' | 'export';
+export type ObjectType = 'user' | 'producer' | 'field' | 'photo' | 'duplicate' | 'commune' | 'export' | 'visit';
 export type Source = 'web' | 'app';
 
 export type JournalEvent = {
@@ -103,6 +104,7 @@ export const GROUPS: Record<string, { label: string; actions: readonly JournalAc
   photos: { label: 'Photos', actions: ['photo_add', 'photo_remove'] },
   attribution: { label: 'Attribution', actions: ['attribution_add', 'attribution_remove'] },
   verifications: { label: 'Doublons et alertes', actions: ['duplicate_decide', 'alerts_review'] },
+  visites: { label: 'Visites', actions: ['visit_create', 'visit_plan'] },
   exports: { label: 'Exports', actions: ['export'] },
   comptes: { label: 'Comptes', actions: ['user_create', 'user_update', 'user_role', 'user_reset', 'user_deactivate', 'user_reactivate', 'user_delete'] },
 };

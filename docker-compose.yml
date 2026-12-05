@@ -42,6 +42,16 @@ services:
     environment:
       DATABASE_URL: postgres://guis:${POSTGRES_PASSWORD}@db:5432/guis
       SAT_DAILY_HOUR_UTC: "4"
+      # Alerte « croissance en retard » (spec #57) : 1 seulement après calibration (python -m sat.calibrate).
+      SAT_SLOW_GROWTH: ${SAT_SLOW_GROWTH:-}
+      # Courriel d'alertes (spec #55) : sans SMTP_HOST ni SMTP_FROM, aucun envoi (une ligne dans les logs).
+      GUIS_DOMAIN: ${GUIS_DOMAIN:-localhost}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     depends_on:
       db:
         condition: service_healthy

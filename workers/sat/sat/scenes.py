@@ -84,7 +84,9 @@ def _offset(item) -> float:
 def scene_ndvi(item, geom_wgs84: dict) -> dict | None:
     """NDVI moyen des pixels clairs du champ pour une scène, ou None si le champ est hors de l'image.
 
-    Rend {date, ndvi (None si trop nuageux), cloud_pct, pixels, buffered, scene_id}."""
+    Rend {date, ndvi (None si trop nuageux), cloud_pct, pixels, buffered, scene_id, px}. `px` : NDVI de chaque
+    pixel clair, clé « epsg:colonne:ligne » sur la grille de 10 m de la zone UTM (la même d'une tuile Sentinel-2
+    à l'autre dans une zone), pour suivre la surface dénudée pixel par pixel (spec #53)."""
     item = planetary_computer.sign(item)
     with rasterio.Env(**GDAL_ENV):
         with rasterio.open(item.assets["B04"].href) as ds:
@@ -100,6 +102,7 @@ def scene_ndvi(item, geom_wgs84: dict) -> dict | None:
                 return None
             red = ds.read(1, window=win).astype("float32")
             wtransform = ds.window_transform(win)
+            epsg = ds.crs.to_epsg() if ds.crs else None
             wb = window_bounds(win, ds.transform)
         with rasterio.open(item.assets["B08"].href) as ds:
             nir = ds.read(1, window=win).astype("float32")
@@ -133,7 +136,17 @@ def scene_ndvi(item, geom_wgs84: dict) -> dict | None:
     s = n + r
     ok = s > 0
     if ok.any():
-        out["ndvi"] = round(float(np.mean((n[ok] - r[ok]) / s[ok])), 4)
+        v = np.full(s.shape, np.nan, dtype="float32")
+        v[ok] = (n[ok] - r[ok]) / s[ok]
+        out["ndvi"] = round(float(np.nanmean(v)), 4)
+        rows, cols = np.nonzero(clear)
+        a, c, e, f = wtransform.a, wtransform.c, wtransform.e, wtransform.f
+        px = {}
+        for row, col, val in zip(rows, cols, v):
+            if not np.isnan(val):
+                x, y = c + (col + 0.5) * a, f + (row + 0.5) * e
+                px[f"{epsg}:{int(x // 10)}:{int(y // 10)}"] = round(float(val), 3)
+        out["px"] = px
     return out
 
 

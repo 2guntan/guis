@@ -16,9 +16,11 @@ import '../../ui/theme.dart';
 import '../fields/field_page.dart';
 
 /// Phrase lue au producteur avant de cocher le consentement (NOTE-CADRAGE.md §7, maquette android/03).
+/// Version de la spec #51 : numéro de carte d'identité, suivi par satellite jusqu'à la récolte, récolte à déclarer (ADR-0007).
 const consentText =
-    'La coopérative enregistre votre nom, votre téléphone et le contour de votre champ pour suivre la campagne '
-    'par satellite. Ces informations ne sont pas vendues. Êtes-vous d\'accord ?';
+    'La coopérative enregistre votre nom, votre téléphone, votre numéro de carte d\'identité et le contour de votre champ. '
+    'Elle suit votre champ par satellite jusqu\'à la récolte, et vous déclarez votre récolte à l\'agent. '
+    'Ces informations ne sont pas vendues. Êtes-vous d\'accord ?';
 
 /// Fiche d'un producteur (maquettes android/03, 03a, 03b).
 /// Un producteur déjà enregistré s'ouvre en **consultation** (ce qui reste à faire, champs, semences,
@@ -51,6 +53,7 @@ class _ProducerPageState extends State<ProducerPage> {
   late final _firstName = TextEditingController(text: widget.producer?.firstName);
   late final _phone = TextEditingController(text: formatPhone(widget.producer?.phone ?? widget.initialPhone));
   late final _card = TextEditingController(text: widget.producer?.memberCard);
+  late final _cni = TextEditingController(text: widget.producer?.nationalId);
   late String _village = widget.producer?.village ?? '';
   late String? _sex = widget.producer?.sex;
   late DateTime? _consentAt = widget.producer?.consentAt;
@@ -73,6 +76,7 @@ class _ProducerPageState extends State<ProducerPage> {
     _firstName.text.trim(),
     _phone.text.replaceAll(RegExp(r'\D'), ''),
     _card.text.trim(),
+    normalizeCni(_cni.text),
     _village.trim(),
     _sex,
     _consentAt?.toIso8601String(),
@@ -104,6 +108,7 @@ class _ProducerPageState extends State<ProducerPage> {
     'first_name': _firstName.text,
     'phone': _phone.text,
     'card': _card.text,
+    'cni': _cni.text,
     'village': _village,
     'sex': _sex,
     'consent_at': _consentAt?.toUtc().toIso8601String(),
@@ -122,6 +127,7 @@ class _ProducerPageState extends State<ProducerPage> {
     _firstName.text = d['first_name'] as String? ?? '';
     _phone.text = d['phone'] as String? ?? '';
     _card.text = d['card'] as String? ?? '';
+    _cni.text = d['cni'] as String? ?? '';
     _village = d['village'] as String? ?? '';
     _sex = d['sex'] as String?;
     _consentAt = DateTime.tryParse(d['consent_at'] as String? ?? '')?.toLocal();
@@ -148,7 +154,7 @@ class _ProducerPageState extends State<ProducerPage> {
     _life.dispose();
     // Fiche quittée normalement (enregistrée ou abandonnée) : plus rien à reprendre.
     s.saveDraft('producer', null);
-    for (final c in [_lastName, _firstName, _phone, _card]) {
+    for (final c in [_lastName, _firstName, _phone, _card, _cni]) {
       c.dispose();
     }
     super.dispose();
@@ -178,6 +184,7 @@ class _ProducerPageState extends State<ProducerPage> {
       firstName: _firstName.text.trim(),
       phone: _opt(_phone),
       memberCard: _opt(_card),
+      nationalId: normalizeCni(_cni.text),
       sex: _sex,
       village: _village.trim().isEmpty ? null : _village.trim(),
       photoId: base?.photoId,
@@ -273,9 +280,13 @@ class _ProducerPageState extends State<ProducerPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(p.fullName, style: GuisText.screenTitle.copyWith(fontSize: 20, color: Colors.white)),
-                    if (!_editing && [p.village, p.memberCard].any((x) => x != null))
+                    if (!_editing && [p.village, p.memberCard, p.nationalId].any((x) => x != null))
                       Text(
-                        [p.village, if (p.memberCard != null) 'carte n° ${p.memberCard}'].whereType<String>().join(' · '),
+                        [
+                          p.village,
+                          if (p.memberCard != null) 'carte n° ${p.memberCard}',
+                          if (p.nationalId != null) 'CNI ${maskCni(p.nationalId!)}',
+                        ].whereType<String>().join(' · '),
                         style: const TextStyle(fontFamily: 'Geist', fontSize: 14, fontWeight: FontWeight.w400, color: Color(0xFFD9E3DC)),
                       ),
                   ],
@@ -430,6 +441,20 @@ class _ProducerPageState extends State<ProducerPage> {
     const SizedBox(height: 16),
     const FieldLabel('Carte de membre'),
     TextFormField(key: const Key('member-card'), controller: _card, validator: (v) => tooLong(v, Limits.text)),
+    const SizedBox(height: 16),
+    // Facultatif (spec #51, ADR-0005) : souvent saisi plus tard, d'après une photo de la carte reçue par WhatsApp.
+    const FieldLabel('N° de carte d\'identité (CNI)'),
+    TextFormField(
+      key: const Key('national-id'),
+      controller: _cni,
+      textCapitalization: TextCapitalization.characters,
+      decoration: const InputDecoration(
+        hintText: '13 ou 14 caractères',
+        helperText: 'Facultatif. Effacez la photo de la carte de WhatsApp après la saisie.',
+        helperMaxLines: 2,
+      ),
+      validator: cniError,
+    ),
     const SizedBox(height: 16),
     SizedBox(
       height: 52,

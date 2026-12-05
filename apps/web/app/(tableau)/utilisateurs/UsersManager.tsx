@@ -36,8 +36,8 @@ const ACTIONS: Record<string, string> = {
   delete: "a supprimé",
 };
 
-type Draft = { id?: string; name: string; phone: string; role: Role };
-const EMPTY: Draft = { name: "", phone: "", role: "agent" };
+type Draft = { id?: string; name: string; phone: string; email: string; role: Role };
+const EMPTY: Draft = { name: "", phone: "", email: "", role: "agent" };
 
 export function UsersManager({
   me,
@@ -87,6 +87,7 @@ export function UsersManager({
         await callApi("PATCH", `/api/users/${draft.id}`, {
           name: draft.name,
           phone: draft.phone,
+          email: draft.email,
           role: draft.role,
         });
       } else {
@@ -221,6 +222,16 @@ export function UsersManager({
             />
           </label>
           <label className="flex flex-col gap-1 text-[13px] text-board-help">
+            Courriel (alertes)
+            <input
+              className="input-b w-60"
+              type="email"
+              placeholder="Facultatif"
+              value={draft.email}
+              onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[13px] text-board-help">
             Profil
             <select
               className="input-b"
@@ -251,6 +262,8 @@ export function UsersManager({
             <p className="w-full text-[13px] text-board-muted">
               Un agent reçoit un code de 4 chiffres ; un admin ou un
               coordinateur, un mot de passe. Il s’affichera une seule fois.
+              Un admin ou un coordinateur avec un courriel reçoit chaque
+              matin les nouvelles récoltes non déclarées.
             </p>
           )}
         </form>
@@ -291,6 +304,9 @@ export function UsersManager({
                 </td>
                 <td className="tabular whitespace-nowrap px-4 py-2">
                   {fmtPhone(u.phone)}
+                  {u.email && (
+                    <div className="text-[12px] text-board-help">{u.email}</div>
+                  )}
                 </td>
                 <td className="px-4 py-2">{roleLabel(u.role)}</td>
                 <td className="px-4 py-2">
@@ -318,6 +334,7 @@ export function UsersManager({
                           id: u.id,
                           name: u.name,
                           phone: u.phone.replace(/^221/, ""),
+                          email: u.email ?? "",
                           role: u.role,
                         })
                       }

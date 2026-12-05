@@ -7,7 +7,8 @@ import type { User } from '@/lib/auth';
  *
  * - admin (IBRIZ) : tout ;
  * - coordinateur (coopérative) : consulte tout sur le tableau de bord, gère l'attribution et
- *   réinitialise le code d'un agent, marque les alertes satellite comme vues ; ni modification, ni export, ni app Android ;
+ *   réinitialise le code d'un agent, marque les alertes satellite comme vues, prévoit les visites de suivi ;
+ *   ni modification, ni export, ni app Android ;
  * - agent : l'app Android, sur son périmètre (ADR-0001, ADR-0002).
  */
 export type Role = User['role'];
@@ -23,11 +24,12 @@ export type Action =
   | 'manage_attribution' // cocher les communes des agents
   | 'reset_agent_code' // réinitialiser le code d'un agent
   | 'manage_users' // page « Utilisateurs »
-  | 'view_journal'; // page « Journal » (spec 2guntan/guis#49)
+  | 'view_journal' // page « Journal » (spec 2guntan/guis#49)
+  | 'plan_visits'; // prévoir des visites de suivi (spec 2guntan/guis#54)
 
 const RIGHTS: Record<Role, readonly Action[]> = {
-  admin: ['use_app', 'use_dashboard', 'see_all', 'edit_data', 'decide_duplicates', 'review_alerts', 'export', 'manage_attribution', 'reset_agent_code', 'manage_users', 'view_journal'],
-  coordinator: ['use_dashboard', 'see_all', 'review_alerts', 'manage_attribution', 'reset_agent_code'],
+  admin: ['use_app', 'use_dashboard', 'see_all', 'edit_data', 'decide_duplicates', 'review_alerts', 'export', 'manage_attribution', 'reset_agent_code', 'manage_users', 'view_journal', 'plan_visits'],
+  coordinator: ['use_dashboard', 'see_all', 'review_alerts', 'manage_attribution', 'reset_agent_code', 'plan_visits'],
   agent: ['use_app', 'edit_data'],
 };
 

@@ -23,6 +23,7 @@ export type FieldRow = {
   alerts: { code: string; message: string }[];
   indicative: boolean;
   last_ndvi: number | null;
+  bare_pct: number | null;
   geometry: unknown;
   center_lat: number | null;
   center_lng: number | null;
@@ -34,7 +35,7 @@ const FIELD_SELECT = `
          u.name as agent_name, f.area_measured_ha::float8 as area_measured_ha, f.area_declared_ha::float8 as area_declared_ha,
          to_char(f.sown_on, 'YYYY-MM-DD') as sown_on, f.irrigation, f.water_source,
          case when f.geom is null then 'none' else coalesce(s.status, 'waiting') end as status,
-         open_alerts(f.id, s.alerts) as alerts, coalesce(s.indicative, false) as indicative, s.last_ndvi,
+         open_alerts(f.id, s.alerts) as alerts, coalesce(s.indicative, false) as indicative, s.last_ndvi, s.bare_pct,
          st_asgeojson(f.geom)::jsonb as geometry, st_y(st_centroid(f.geom)) as center_lat, st_x(st_centroid(f.geom)) as center_lng,
          f.created_at
     from fields f
@@ -68,6 +69,12 @@ export async function listFields(f: Filters = {}) {
   return query<FieldRow>(`${FIELD_SELECT}${w.sql} order by p.last_name, p.first_name, f.created_at`, w.params);
 }
 
+/** Identifiants des champs qui répondent aux filtres de la liste (visites prévues en lot, spec #54). */
+export async function fieldIdsMatching(f: Filters = {}) {
+  const w = where(f);
+  return (await query<{ id: string }>(`select x.id from (${FIELD_SELECT}${w.sql}) x`, w.params)).map((r) => r.id);
+}
+
 /** Pagination des listes du tableau de bord : 50 lignes par page, numéro de page dans l'URL (`?page=`). */
 export const PAGE_SIZE = 50;
 export type Page<T> = { rows: T[]; total: number; page: number; pages: number };
@@ -84,13 +91,25 @@ function bounds(total: number, page: number) {
   return { pages, page: p, offset: (p - 1) * PAGE_SIZE };
 }
 
+/**
+ * Ordre de la liste des champs (spec #52) : les champs où envoyer quelqu'un d'abord, alertes non vues seulement.
+ * 0 récolte prématurée non déclarée, 1 récolte non déclarée, 2 pas de levée, 3 chute de NDVI entre J+30 et J+70
+ * (tubérisation : le jour de l'image si l'alerte le porte, sinon le jour du dernier calcul), 4 le reste.
+ */
+const PRIORITY = `(select coalesce(min(case
+     when a->>'code' = 'undeclared_harvest' and coalesce((a->>'early')::boolean, false) then 0
+     when a->>'code' = 'undeclared_harvest' then 1
+     when a->>'code' = 'no_emergence' then 2
+     when a->>'code' = 'ndvi_drop' and coalesce((a->>'day')::int, s.days_since_sowing) between 30 and 70 then 3
+   end), 4) from jsonb_array_elements(open_alerts(f.id, s.alerts)) a)`;
+
 /** Une page de la liste des champs, avec les mêmes filtres que listFields. */
 export async function listFieldsPage(f: Filters = {}, page = 1): Promise<Page<FieldRow>> {
   const w = where(f);
   const total = (await one<{ n: number }>(`select count(*)::int as n from (${FIELD_SELECT}${w.sql}) x`, w.params))?.n ?? 0;
   const b = bounds(total, page);
   const rows = await query<FieldRow>(
-    `${FIELD_SELECT}${w.sql} order by p.last_name, p.first_name, f.created_at, f.id limit ${PAGE_SIZE} offset ${b.offset}`,
+    `${FIELD_SELECT}${w.sql} order by ${PRIORITY}, p.last_name, p.first_name, f.created_at, f.id limit ${PAGE_SIZE} offset ${b.offset}`,
     w.params,
   );
   return { rows, total, page: b.page, pages: b.pages };
@@ -106,6 +125,10 @@ export async function getField(id: string) {
       inner: unknown;
       days_since_sowing: number | null;
       reviewed_alerts: { code: string; message: string; reviewed_at: string; reviewed_by: string | null }[];
+      peak_ndvi: number | null;
+      green_days: number | null;
+      vigour_tier: number | null;
+      vigour_peers: number | null;
     }
   >(
     `${FIELD_SELECT.replace(
@@ -114,7 +137,8 @@ export async function getField(id: string) {
                           from photos ph where ph.id = any(f.photo_ids)), '[]'::jsonb) as photos,
               f.contour, st_perimeter(f.geom::geography) as perimeter_m,
               st_asgeojson(st_buffer(f.geom::geography, -5)::geometry)::jsonb as inner,
-              (current_date - f.sown_on) as days_since_sowing,
+              (current_date - f.sown_on) as days_since_sowing, s.peak_ndvi, s.green_days,
+              (select tier from field_vigour(f.id)) as vigour_tier, (select peers from field_vigour(f.id)) as vigour_peers,
               coalesce((select jsonb_agg(jsonb_build_object('code', a->>'code', 'message', a->>'message', 'reviewed_at', r.reviewed_at, 'reviewed_by', ru.name) order by r.reviewed_at desc)
                           from jsonb_array_elements(coalesce(s.alerts, '[]'::jsonb)) a
                           join alert_reviews r on r.field_id = f.id and r.code = a->>'code'
@@ -217,6 +241,7 @@ export type ProducerRow = {
   possible_duplicate: boolean;
   phone: string | null;
   member_card: string | null;
+  national_id: string | null;
   sex: string | null;
   village: string | null;
   source: string;
@@ -259,7 +284,7 @@ export async function listProducers(f: ProducerFilters = {}, page = 1): Promise<
   const total = (await one<{ n: number }>(`select count(*)::int as n from producers p${w.sql}`, w.params))?.n ?? 0;
   const b = bounds(total, page);
   const rows = await query<ProducerRow>(
-    `select p.id, p.first_name || ' ' || upper(p.last_name) as name, p.last_name, p.phone, p.member_card, p.sex, p.village, p.commune,
+    `select p.id, p.first_name || ' ' || upper(p.last_name) as name, p.last_name, p.phone, p.member_card, p.national_id, p.sex, p.village, p.commune,
             p.source, p.consent_at, p.photo_id, u.name as agent_name,
             p.area_declared_ha::float8 as area_declared_ha, p.area_validated_ha::float8 as area_validated_ha,
             (select sum(f.area_measured_ha)::float8 from fields f where f.producer_id = p.id) as area_measured_ha,
@@ -296,10 +321,10 @@ export async function getProducerSeeds(producerId: string) {
 
 export async function getProducer(id: string) {
   return one<{
-    id: string; photo_id: string | null; consent_at: string | null; sex: string | null; name: string; phone: string | null; member_card: string | null;
+    id: string; photo_id: string | null; consent_at: string | null; sex: string | null; name: string; phone: string | null; member_card: string | null; national_id: string | null;
     commune: string | null; area_declared_ha: number | null; area_validated_ha: number | null; area_measured_ha: number | null; fields: number;
   }>(
-    `select id, photo_id, consent_at, sex, first_name || ' ' || upper(last_name) as name, phone, member_card, commune,
+    `select id, photo_id, consent_at, sex, first_name || ' ' || upper(last_name) as name, phone, member_card, national_id, commune,
             area_declared_ha::float8 as area_declared_ha, area_validated_ha::float8 as area_validated_ha,
             (select sum(f.area_measured_ha)::float8 from fields f where f.producer_id = p.id) as area_measured_ha,
             (select count(*)::int from fields f where f.producer_id = p.id) as fields

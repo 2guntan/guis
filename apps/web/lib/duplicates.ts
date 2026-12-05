@@ -7,6 +7,7 @@ export type DuplicateSide = {
   name: string;
   phone: string | null;
   member_card: string | null;
+  national_id: string | null;
   village: string | null;
   commune: string | null;
   source: string;
@@ -16,7 +17,7 @@ export type DuplicateSide = {
   seeds: number;
 };
 
-const SIDE = `select p.id, p.first_name || ' ' || upper(p.last_name) as name, p.phone, p.member_card, p.village, p.commune, p.source,
+const SIDE = `select p.id, p.first_name || ' ' || upper(p.last_name) as name, p.phone, p.member_card, p.national_id, p.village, p.commune, p.source,
                      u.name as agent_name, to_char(p.created_at, 'YYYY-MM-DD') as created_at,
                      (select count(*)::int from fields f where f.producer_id = p.id) as fields,
                      (select count(*)::int from seed_distributions s where s.producer_id = p.id) as seeds
@@ -62,15 +63,15 @@ export async function merge(c: PoolClient, id: string, into: string, adminId: st
   await c.query('update fields set producer_id = $2, updated_at = now() where producer_id = $1', [id, into]);
   await c.query('update seed_distributions set producer_id = $2, updated_at = now() where producer_id = $1', [id, into]);
   const old = (await c.query('select * from producers where id = $1', [id])).rows[0];
-  await c.query('update producers set member_card = null where id = $1', [id]); // libère la carte (unique)
+  await c.query('update producers set member_card = null, national_id = null where id = $1', [id]); // libère la carte et la CNI (uniques)
   await c.query(
     `update producers set
-        phone = coalesce(phone, $2), member_card = coalesce(nullif(member_card, ''), $3), sex = coalesce(sex, $4),
+        phone = coalesce(phone, $2), member_card = coalesce(nullif(member_card, ''), $3), sex = coalesce(sex, $4), national_id = coalesce(national_id, $9),
         village = coalesce(village, $5), photo_id = coalesce(photo_id, $6),
         consent_at = coalesce(consent_at, $7), consent_by = case when consent_at is null then $8 else consent_by end,
         updated_at = now(), edited_at = now(), edited_by = null
       where id = $1`,
-    [into, old.phone, old.member_card, old.sex, old.village, old.photo_id, old.consent_at, old.consent_by],
+    [into, old.phone, old.member_card, old.sex, old.village, old.photo_id, old.consent_at, old.consent_by, old.national_id],
   );
   await c.query('update producer_merges set new_id = $2 where new_id = $1', [id, into]);
   await c.query(

@@ -18,6 +18,8 @@ const LABELS: Record<JournalAction, string> = {
   producer_update: 'Producteur modifié',
   field_create: 'Champ créé',
   field_update: 'Champ modifié',
+  visit_create: 'Visite saisie',
+  visit_plan: 'Visite prévue',
   photo_add: 'Photo ajoutée',
   photo_remove: 'Photo retirée',
   attribution_add: 'Commune donnée',

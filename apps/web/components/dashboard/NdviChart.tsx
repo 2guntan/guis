@@ -3,8 +3,9 @@
 // Repris de Fieldproof (components/superviseur/NdviChart.tsx) : saisons et radar retirés. Direction B
 // (docs/design/web/w4-fiche-champ.png) : axe en jours depuis le semis, plage attendue de la pomme de terre,
 // repères « Semis » et « Aujourd'hui », dernier point en jaune quand le NDVI baisse.
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { expectedNdvi } from '@/lib/expected';
+import { STAGES } from '@/lib/stages';
 
 const DAY = 86_400_000;
 const BAND = 0.08;
@@ -59,6 +60,20 @@ export default function NdviChart({
             }
             contentStyle={{ borderRadius: 8, border: '1px solid #D3DAD0', fontSize: 12 }}
           />
+          {/* Périodes de stade en fond (spec #52), une sur deux teintée. */}
+          {sownOn &&
+            STAGES.filter((s) => s.from < end).map((s, i) => (
+              <ReferenceArea
+                key={s.key}
+                x1={s.from}
+                x2={Math.min(s.to, end)}
+                fill={i % 2 ? '#FFFFFF' : '#EEF1EA'}
+                fillOpacity={1}
+                stroke="none"
+                ifOverflow="hidden"
+                label={{ value: s.short, position: 'insideBottom', fontSize: 10, fill: '#6B7A70' }}
+              />
+            ))}
           <Area dataKey="band" type="monotone" stroke="none" fill="#A9C47F" fillOpacity={0.35} connectNulls isAnimationActive={false} />
           {sownOn && <ReferenceLine x={0} stroke="#163A2C" strokeDasharray="3 3" label={{ value: 'Semis', position: 'insideTopRight', fontSize: 12, fill: '#163A2C', fontWeight: 600 }} />}
           <ReferenceLine x={now} stroke="#D3DAD0" label={{ value: 'Aujourd’hui', position: 'insideTopRight', fontSize: 12, fill: '#4F5F55' }} />

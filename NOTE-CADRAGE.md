@@ -27,6 +27,7 @@ Hors V1 : comptes des producteurs, SMS, rendement estimé, intrants autres que l
 
 **Producteur**
 - nom, prénom, téléphone, numéro de carte de membre
+- numéro de carte nationale d'identité (CNI), facultatif, sans photo de la carte (ADR-0005, ticket #51)
 - sexe, village / localité
 - photo (facultative)
 - consentement (une case cochée par l'agent, avec la date)

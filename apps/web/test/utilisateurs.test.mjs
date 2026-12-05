@@ -90,6 +90,21 @@ test('modification : nom et téléphone ; quitter le profil agent retire les att
   assert.equal((await db.query('select count(*)::int as n from agent_communes')).rows[0].n, 0);
 });
 
+test('courriel d’alertes : adresse facultative, vérifiée, retirée avec une case vide (spec #55)', async () => {
+  const a = await admin();
+  const c = await call(a.cookie, 'POST', '/api/users', { name: 'Président', phone: '77 000 00 61', role: 'coordinator', email: ' President@Exemple.SN ' });
+  assert.equal(c.status, 201);
+  const email = async () => (await db.query('select email from users where id = $1', [c.data.id])).rows[0].email;
+  assert.equal(await email(), 'president@exemple.sn');
+  const bad = await call(a.cookie, 'PATCH', `/api/users/${c.data.id}`, { email: 'pas-une-adresse' });
+  assert.equal(bad.status, 422);
+  assert.match(bad.data.error, /courriel/);
+  assert.equal((await call(a.cookie, 'PATCH', `/api/users/${c.data.id}`, { name: 'Président' })).status, 200);
+  assert.equal(await email(), 'president@exemple.sn', 'gardée si absente de la modification');
+  assert.equal((await call(a.cookie, 'PATCH', `/api/users/${c.data.id}`, { email: '' })).status, 200);
+  assert.equal(await email(), null);
+});
+
 test('l’admin ne peut pas changer son propre profil', async () => {
   const a = await admin();
   const r = await call(a.cookie, 'PATCH', `/api/users/${a.id}`, { role: 'agent' });

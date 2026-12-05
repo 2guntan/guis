@@ -10,8 +10,13 @@ import { requireDashboard } from '@/lib/auth';
 import { STATUS_FILL } from '@/lib/design';
 import { fmtDateTime, fmtDay, fmtGap, fmtHa, fmtNum, fmtPhone } from '@/lib/format';
 import { SEXES } from '@/lib/labels';
+import { maskCni } from '@/lib/cni';
 import { getField, getProducer, getProducerSeeds, ndviSeries, neighbours } from '@/lib/queries';
 import { can } from '@/lib/rights';
+import { probableStage } from '@/lib/stages';
+import { PlanVisitForm, ProofTag, visitSentence, visitWhen } from '@/components/dashboard/VisitBits';
+import { fieldPlanned, fieldVisits, visitAgents } from '@/lib/visit-queries';
+import { REASON_LABELS } from '@/lib/visits';
 
 /** « Chute de NDVI : -0,16 en 10 jours » → titre « NDVI en baisse » et phrase « -0,16 en 10 jours. » */
 function alertParts(message: string): [string, string] {
@@ -20,23 +25,45 @@ function alertParts(message: string): [string, string] {
   return [title.replace(/^Chute de NDVI/, 'NDVI en baisse'), body ? `${body.charAt(0).toUpperCase()}${body.slice(1)}.` : ''];
 }
 
+const VIGOUR: Record<number, string> = { 1: 'Faible', 2: 'Moyenne', 3: 'Forte' };
+
 // W4 « Fiche champ » (docs/design/web/w4-fiche-champ.png).
-export default async function FieldPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ vu?: string }> }) {
+export default async function FieldPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ vu?: string; prevue?: string }> }) {
   const { id } = await params;
-  const { vu } = await searchParams;
+  const { vu, prevue } = await searchParams;
   const user = await requireDashboard();
   const f = await getField(id);
   if (!f) notFound();
-  const [producer, seeds, series, around] = await Promise.all([getProducer(f.producer_id), getProducerSeeds(f.producer_id), ndviSeries(f.id), neighbours(f.id)]);
+  const [producer, seeds, series, around, visits, planned, agents] = await Promise.all([
+    getProducer(f.producer_id),
+    getProducerSeeds(f.producer_id),
+    ndviSeries(f.id),
+    neighbours(f.id),
+    fieldVisits(f.id),
+    fieldPlanned(f.id),
+    can(user, 'plan_visits') ? visitAgents() : Promise.resolve([]),
+  ]);
+  const harvestedKg = visits.reduce((t, v) => t + (v.harvest_kg ?? 0), 0);
   const gap = fmtGap(f.area_measured_ha, f.area_declared_ha);
   const title = `${f.producer_name}${f.name ? `, ${f.name.charAt(0).toLowerCase()}${f.name.slice(1)}` : ''}`;
   const today = new Date().toISOString().slice(0, 10);
   const last = series.filter((p) => p.ndvi !== null).at(-1);
+  const stage = probableStage(f.status, f.days_since_sowing ?? null);
   const rows: [string, React.ReactNode][] = [
     ['Surface mesurée', <strong key="m">{fmtHa(f.area_measured_ha)}</strong>],
     ['Surface déclarée', fmtHa(f.area_declared_ha)],
     ['Écart', gap?.text ?? '—'],
     ['Semis', f.sown_on ? `${fmtDay(f.sown_on)}${f.days_since_sowing != null && f.days_since_sowing >= 0 ? `, J+${f.days_since_sowing}` : ''}` : '—'],
+    ...(f.bare_pct != null && f.bare_pct > 0
+      ? ([['Surface dénudée', `${fmtNum(f.bare_pct, 0)} % (dernière image)`]] as [string, React.ReactNode][])
+      : []),
+    // Vigueur (spec #57) : pic NDVI classé contre les champs de la campagne qui ont passé leur pic. Pas un rendement.
+    ...(f.vigour_tier != null
+      ? ([[
+          'Vigueur',
+          `${VIGOUR[f.vigour_tier]} (pic NDVI ${fmtNum(f.peak_ndvi, 2)}, ${f.vigour_peers} champs comparés)`,
+        ]] as [string, React.ReactNode][])
+      : []),
     ['Irrigation', f.irrigation ?? '—'],
     ['Source d’eau', f.water_source ?? '—'],
     ['Contour', f.contour?.length ? `${f.contour.length} sommets, ${fmtNum(f.perimeter_m, 0)} m de tour` : 'À relever'],
@@ -97,7 +124,7 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
           <section className="card-b p-5">
             <h2 className="text-[18px] leading-6">{producer?.name ?? f.producer_name}</h2>
             <p className="mt-2 text-[14px] text-board-muted">
-              {[producer?.sex ? SEXES[producer.sex as keyof typeof SEXES] : null, producer?.member_card && `carte ${producer.member_card}`, fmtPhone(producer?.phone)]
+              {[producer?.sex ? SEXES[producer.sex as keyof typeof SEXES] : null, producer?.member_card && `carte ${producer.member_card}`, producer?.national_id && `CNI ${maskCni(producer.national_id, user.role === 'admin')}`, fmtPhone(producer?.phone)]
                 .filter(Boolean)
                 .join(', ') || '—'}
             </p>
@@ -182,6 +209,58 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
               </ul>
             </section>
           )}
+
+          {stage && (
+            <section className="card-b px-5 py-4" id="stade">
+              <p className="text-[15px] font-semibold">
+                {`${stage.label} probable${f.days_since_sowing != null ? ` (J+${f.days_since_sowing})` : ''}`}
+                <span className="ml-2 text-[13px] font-normal text-board-help">BBCH {stage.bbch}</span>
+              </p>
+              <p className="mt-1 text-[14px]">{stage.tip}</p>
+            </section>
+          )}
+          <section className="card-b p-5" id="visites">
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="text-[18px] leading-6">Visites de suivi</h2>
+              {harvestedKg > 0 && <span className="text-[14px] text-board-muted">{`Poids récolté : ${fmtNum(harvestedKg, 0)} kg`}</span>}
+            </div>
+            {prevue === '1' && <p className="mt-2 text-[14px] font-semibold">Visite prévue : elle apparaît dans l’app de l’agent à sa prochaine synchronisation.</p>}
+            {prevue === '0' && <p className="mt-2 text-[14px] font-semibold">Ce champ a déjà une visite prévue.</p>}
+            {planned.length > 0 && (
+              <ul className="mt-3 space-y-1 text-[14px]">
+                {planned.map((pv) => (
+                  <li key={pv.id} className={pv.late ? 'font-semibold text-alert-text' : ''}>
+                    {`${REASON_LABELS[pv.reason]} le ${fmtDay(pv.due_on)}${pv.late ? ' (en retard)' : ''}, ${pv.agent_name ?? 'sans agent'}${pv.note ? ` : ${pv.note}` : ''}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {visits.length ? (
+              <ul className="mt-3 divide-y divide-line-soft">
+                {visits.map((v) => (
+                  <li key={v.id} className="flex gap-3 py-3">
+                    <a href={`/api/photos/${v.photo_id}`} target="_blank" rel="noreferrer" className="shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/api/photos/${v.photo_id}`} alt="Photo de la visite" className="h-16 w-16 rounded-md object-cover" />
+                    </a>
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-2 text-[14px] text-board-muted">
+                        {visitWhen(v)} <ProofTag proof={v.proof} distance={v.distance_m} />
+                      </p>
+                      <p className="mt-1 text-[14px]">{visitSentence(v)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-[14px] text-board-muted">Aucune visite pour l’instant.</p>
+            )}
+            {can(user, 'plan_visits') && planned.length === 0 && (
+              <div className="mt-4 border-t border-line-soft pt-4">
+                <PlanVisitForm action={`/api/champs/${f.id}/visites`} agents={agents} label="Prévoir une visite" />
+              </div>
+            )}
+          </section>
 
           <section className="card-b p-5" id="satellite">
             <div className="flex items-baseline justify-between gap-4">

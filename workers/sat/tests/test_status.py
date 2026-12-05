@@ -82,6 +82,7 @@ def test_alerte_chute_de_ndvi_hors_fin_de_cycle():
     r = st([(5, 0.13), (35, 0.55), (45, 0.68), (50, 0.48)], 51, area_ha=1.0)
     assert "ndvi_drop" in codes(r)
     assert "0,20" in next(a for a in r["alerts"] if a["code"] == "ndvi_drop")["message"]
+    assert next(a for a in r["alerts"] if a["code"] == "ndvi_drop")["day"] == 50, "jour de l'image, pour le tri (spec #52)"
 
 
 def test_chute_en_fin_de_cycle_sans_alerte():

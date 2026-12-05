@@ -11,7 +11,9 @@ export const FIELD_STATUS = {
   emergence: 'Levée',
   growth: 'En croissance',
   peak: 'Pic',
-  senescence: 'Sénescence / récolte',
+  senescence: 'Sénescence',
+  ready: 'Prêt à récolter',
+  harvested: 'Récolté',
 } as const;
 export type FieldStatus = keyof typeof FIELD_STATUS;
 
@@ -23,10 +25,14 @@ export const STATUS_TONE: Record<FieldStatus, 'neutral' | 'sky' | 'ochre' | 'for
   growth: 'forest',
   peak: 'forest',
   senescence: 'ochre',
+  ready: 'ochre',
+  harvested: 'clay',
 };
 
 export const ALERTS = {
   no_emergence: 'Pas de levée à J+35',
   ndvi_drop: 'Chute de NDVI',
   green_at_sowing: 'Déjà vert au semis',
+  undeclared_harvest: 'Récolte non déclarée',
+  slow_growth: 'Croissance en retard',
 } as const;

@@ -4,6 +4,7 @@ import { query } from '@/lib/db';
 import { logSafe } from '@/lib/journal';
 import { ALERTS, FIELD_STATUS, SEXES } from '@/lib/labels';
 import { listFields, type Filters } from '@/lib/queries';
+import { CAUSE_LABELS, OBSERVED_STAGES, PROOF_LABELS } from '@/lib/visits';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +41,40 @@ export const GET = handle(async (req, user) => {
        from seed_distributions s join producers p on p.id = s.producer_id
       ${ids ? 'where p.id = any($1::uuid[])' : ''} order by p.last_name, p.first_name, s.received_on`,
     ids ? [ids] : [],
+  );
+
+  // Récoltes déclarées et visites des champs exportés (spec #56).
+  const fieldIds = fields.map((f) => f.id);
+  const harvests = new Map(
+    (
+      await query<{ field_id: string; kg: number; full: boolean }>(
+        `select field_id, sum(harvest_kg)::float8 as kg, bool_or(harvest = 'full') as full from visits
+          where harvest <> 'no' and field_id = any($1::uuid[]) group by field_id`,
+        [fieldIds],
+      )
+    ).map((h) => [h.field_id, h]),
+  );
+  // Pic, durée verte et vigueur (spec #57) : gardés pour estimer le rendement à la campagne suivante.
+  const vigour = new Map(
+    (
+      await query<{ field_id: string; peak_ndvi: number | null; green_days: number | null; tier: number | null }>(
+        `select s.field_id, s.peak_ndvi, s.green_days, (select tier from field_vigour(s.field_id)) as tier
+           from field_status s where s.field_id = any($1::uuid[])`,
+        [fieldIds],
+      )
+    ).map((v) => [v.field_id, v]),
+  );
+  const visits = await query<{
+    visited_at: Date; producer: string; field_name: string | null; village: string | null; agent: string | null; proof: keyof typeof PROOF_LABELS;
+    distance_m: number | null; stage: keyof typeof OBSERVED_STAGES; harvest: string; bags: number | null; bag_kg: number | null; harvest_kg: number | null;
+    harvested_on: string | null; haulm_killed: boolean; planned_harvest_on: string | null; cause: keyof typeof CAUSE_LABELS | null; note: string | null;
+  }>(
+    `select v.visited_at, p.first_name || ' ' || upper(p.last_name) as producer, f.name as field_name, p.village, coalesce(u.name, v.agent_name) as agent,
+            v.proof, v.distance_m, v.stage, v.harvest, v.bags, v.bag_kg, v.harvest_kg, to_char(v.harvested_on, 'YYYY-MM-DD') as harvested_on,
+            v.haulm_killed, to_char(v.planned_harvest_on, 'YYYY-MM-DD') as planned_harvest_on, v.cause, v.note
+       from visits v join fields f on f.id = v.field_id join producers p on p.id = f.producer_id left join users u on u.id = v.agent_id
+      where v.field_id = any($1::uuid[]) order by v.visited_at`,
+    [fieldIds],
   );
 
   const wb = new ExcelJS.Workbook();
@@ -103,6 +138,12 @@ export const GET = handle(async (req, user) => {
     { header: 'Longitude du centre', key: 'center_lng', width: 14, numFmt: '0.000000' },
     { header: 'Agent', key: 'agent_name', width: 18 },
     { header: 'Commune', key: 'commune', width: 18 },
+    { header: 'Récolte déclarée', key: 'harvest', width: 14 },
+    { header: 'Poids récolté (kg)', key: 'harvest_kg', width: 14, numFmt: '#,##0' },
+    { header: 'Rendement (t/ha)', key: 'yield', width: 12, numFmt: '0.0' },
+    { header: 'Pic NDVI', key: 'peak_ndvi', width: 10, numFmt: '0.00' },
+    { header: 'Durée verte (jours)', key: 'green_days', width: 12 },
+    { header: 'Vigueur', key: 'vigour', width: 10 },
   ]);
   for (const f of fields) {
     wf.addRow({
@@ -112,6 +153,44 @@ export const GET = handle(async (req, user) => {
       status: FIELD_STATUS[f.status],
       indicative: f.indicative ? 'Oui' : 'Non',
       alerts: f.alerts.map((a) => a.message || ALERTS[a.code as keyof typeof ALERTS] || a.code).join(' ; '),
+      harvest: harvests.get(f.id) ? (harvests.get(f.id)!.full ? 'Complète' : 'Partielle') : 'Non',
+      harvest_kg: harvests.get(f.id)?.kg ?? null,
+      yield: harvests.get(f.id)?.full && f.area_measured_ha ? harvests.get(f.id)!.kg / 1000 / f.area_measured_ha : null,
+      peak_ndvi: vigour.get(f.id)?.peak_ndvi ?? null,
+      green_days: vigour.get(f.id)?.green_days ?? null,
+      vigour: ({ 1: 'Faible', 2: 'Moyenne', 3: 'Forte' } as Record<number, string>)[vigour.get(f.id)?.tier ?? 0] ?? null,
+    });
+  }
+
+  const wv = sheet('Visites', [
+    { header: 'Date', key: 'visited_at', width: 18, numFmt: 'dd/mm/yyyy hh:mm' },
+    { header: 'Producteur', key: 'producer', width: 24 },
+    { header: 'Champ', key: 'field_name', width: 16 },
+    { header: 'Village', key: 'village', width: 20 },
+    { header: 'Agent', key: 'agent', width: 18 },
+    { header: 'Preuve', key: 'proof', width: 14 },
+    { header: 'Distance au champ (m)', key: 'distance_m', width: 12, numFmt: '0' },
+    { header: 'Stade observé', key: 'stage', width: 24 },
+    { header: 'Récolte', key: 'harvest', width: 10 },
+    { header: 'Sacs', key: 'bags', width: 8 },
+    { header: 'Poids d’un sac (kg)', key: 'bag_kg', width: 10, numFmt: '0.0' },
+    { header: 'Poids récolté (kg)', key: 'harvest_kg', width: 12, numFmt: '#,##0' },
+    { header: 'Récolté le', key: 'harvested_on', width: 12, numFmt: 'dd/mm/yyyy' },
+    { header: 'Défanage', key: 'haulm_killed', width: 10 },
+    { header: 'Récolte prévue le', key: 'planned_harvest_on', width: 12, numFmt: 'dd/mm/yyyy' },
+    { header: 'Cause (vérification)', key: 'cause', width: 26 },
+    { header: 'Note', key: 'note', width: 40 },
+  ]);
+  for (const v of visits) {
+    wv.addRow({
+      ...v,
+      proof: PROOF_LABELS[v.proof],
+      stage: OBSERVED_STAGES[v.stage]?.label ?? v.stage,
+      harvest: v.harvest === 'full' ? 'Complète' : v.harvest === 'partial' ? 'Partielle' : 'Non',
+      harvested_on: day(v.harvested_on),
+      haulm_killed: v.haulm_killed ? 'Oui' : 'Non',
+      planned_harvest_on: day(v.planned_harvest_on),
+      cause: v.cause ? CAUSE_LABELS[v.cause] : null,
     });
   }
 

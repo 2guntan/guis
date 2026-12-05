@@ -35,6 +35,10 @@ class FakeServer {
   final Map<String, Map<String, dynamic>> seeds = {};
   final Map<String, Map<String, dynamic>> fields = {};
   final Map<String, List<int>> photos = {};
+
+  /// Visites prévues renvoyées au chargement ; une visite reçue fait celles de son champ (spec #54).
+  final Map<String, Map<String, dynamic>> plannedVisits = {};
+  final Map<String, Map<String, dynamic>> visits = {};
   List<String> villages = ['Village A'];
 
   static const token = 'jeton-de-test';
@@ -73,6 +77,7 @@ class FakeServer {
         'producers': [for (final p in producers.values) p],
         'seeds': [for (final s in seeds.values) s],
         'fields': [for (final f in fields.values) f],
+        'planned_visits': [for (final v in plannedVisits.values) v],
         'app': app,
       });
     }
@@ -88,7 +93,7 @@ class FakeServer {
       }
       producers[id] = {
         'id': id,
-        for (final k in ['last_name', 'first_name', 'phone', 'member_card', 'sex', 'village', 'photo_id', 'consent_at']) k: b[k],
+        for (final k in ['last_name', 'first_name', 'phone', 'member_card', 'national_id', 'sex', 'village', 'photo_id', 'consent_at']) k: b[k],
         'source': 'app',
       };
       for (final s in (b['seeds'] as List)) {
@@ -105,6 +110,15 @@ class FakeServer {
       final b = Map<String, dynamic>.from(jsonDecode(req.body) as Map);
       if (!producers.containsKey(b['producer_id'])) return _json({'error': 'Le producteur de ce champ est inconnu du serveur.'}, 409);
       fields[f.group(1)!] = {'id': f.group(1), ...b};
+      return _json({'ok': true});
+    }
+    final v = RegExp(r'^/api/app/visits/([^/]+)$').firstMatch(path);
+    if (v != null && req.method == 'PUT') {
+      final b = Map<String, dynamic>.from(jsonDecode(req.body) as Map);
+      if (!fields.containsKey(b['field_id'])) return _json({'error': 'Ce champ est inconnu du serveur : envoyez d’abord la fiche du champ.'}, 409);
+      if (!photos.containsKey(b['photo_id'])) return _json({'error': 'La photo de la visite n’est pas encore arrivée : réessayez.'}, 409);
+      visits[v.group(1)!] = b;
+      plannedVisits.removeWhere((_, pv) => pv['field_id'] == b['field_id']);
       return _json({'ok': true});
     }
     final ph = RegExp(r'^/api/photos/([^/]+)$').firstMatch(path);

@@ -59,6 +59,9 @@ class AppServices extends ChangeNotifier {
   final Map<String, Producer> producers = {};
 
   final Map<String, Field> fields = {};
+
+  /// Visites prévues encore à faire (spec #54) : celles de l'agent et celles sans agent.
+  final Map<String, PlannedVisit> plannedVisits = {};
   DateTime? syncedAt;
 
   /// Le compte à qui appartiennent les données gardées sur le téléphone : un autre compte qui se
@@ -128,6 +131,10 @@ class AppServices extends ChangeNotifier {
           final field = Field.fromJson(Map<String, dynamic>.from(f as Map));
           fields[field.id] = field;
         }
+        for (final v in (data['planned_visits'] as List?) ?? const []) {
+          final pv = PlannedVisit.fromJson(Map<String, dynamic>.from(v as Map));
+          plannedVisits[pv.id] = pv;
+        }
         syncedAt = DateTime.tryParse(data['synced_at'] as String? ?? '');
         // Données écrites avant l'ajout du propriétaire : elles sont celles de la session en cours.
         _owner = data['owner'] as String? ?? account?.id;
@@ -138,6 +145,7 @@ class AppServices extends ChangeNotifier {
       await errorLog.write(e, st);
       producers.clear();
       fields.clear();
+      plannedVisits.clear();
       lists = const Lists();
       syncedAt = null;
       _owner = account?.id;
@@ -174,6 +182,7 @@ class AppServices extends ChangeNotifier {
     '{"lists":${jsonEncode(lists.toJson())},'
     '"producers":[${producers.values.map(_json).join(',')}],'
     '"fields":[${fields.values.map(_json).join(',')}],'
+    '"planned_visits":${jsonEncode([for (final v in plannedVisits.values) v.toJson()])},'
     '"synced_at":${jsonEncode(syncedAt?.toUtc().toIso8601String())},'
     '"owner":${jsonEncode(_owner)},'
     '"app":${jsonEncode(appVersions)}}',
@@ -291,6 +300,7 @@ class AppServices extends ChangeNotifier {
   void _clearCache({Set<String> keepSubjects = const {}}) {
     producers.removeWhere((id, _) => !keepSubjects.contains(id));
     fields.removeWhere((_, f) => !keepSubjects.contains(f.producerId));
+    plannedVisits.clear();
     lists = const Lists();
     syncedAt = null;
     recentlySent = const {};
@@ -378,6 +388,44 @@ class AppServices extends ChangeNotifier {
         attachments: [for (final ph in photos.where((ph) => f.photoIds.contains(ph.id))) ..._attach(ph)],
       ),
     );
+    await _reloadPending();
+    notifyListeners();
+    if (syncAfterSave) unawaited(sync().catchError((_) => null));
+  }
+
+  /// Visites prévues, la plus ancienne date d'abord (les retards en tête).
+  List<PlannedVisit> get plannedList => plannedVisits.values.where((v) => fields.containsKey(v.fieldId)).toList()
+    ..sort((a, b) {
+      final byDate = a.dueOn.compareTo(b.dueOn);
+      return byDate != 0 ? byDate : a.id.compareTo(b.id);
+    });
+
+  List<PlannedVisit> plannedFor(String fieldId) => plannedList.where((v) => v.fieldId == fieldId).toList();
+
+  /// Champs dont une visite attend encore l'envoi : leurs visites prévues sont faites sur le téléphone.
+  Set<String> get _visitedFields => {
+    for (final e in pending)
+      if (e.path.startsWith('/api/app/visits/') && e.payload['field_id'] is String) e.payload['field_id'] as String,
+  };
+
+  /// Enregistre une visite de suivi et la met dans la file d'envoi, derrière son producteur et son champ
+  /// (même sujet). La photo part avant la visite. Les visites prévues du champ sont faites.
+  Future<void> saveVisit(Visit v, {required LocalPhoto photo, required String producerId}) async {
+    await outbox.enqueue(
+      OutboxEntry(
+        id: newId(),
+        method: 'PUT',
+        path: '/api/app/visits/${v.id}',
+        payload: v.toPayload(),
+        profileId: account!.id,
+        subjectId: producerId,
+        label: 'Visite — ${fields[v.fieldId]?.name ?? producers[producerId]?.fullName ?? ''}',
+        createdAt: DateTime.now(),
+        attachments: _attach(photo),
+      ),
+    );
+    plannedVisits.removeWhere((_, pv) => pv.fieldId == v.fieldId);
+    await _saveData();
     await _reloadPending();
     notifyListeners();
     if (syncAfterSave) unawaited(sync().catchError((_) => null));
@@ -500,6 +548,13 @@ class AppServices extends ChangeNotifier {
       if (keep.contains(f.producerId)) nextFields[f.id] = f;
     }
 
+    final visited = _visitedFields;
+    plannedVisits
+      ..clear()
+      ..addEntries([
+        for (final v in (data['planned_visits'] as List?) ?? const [])
+          PlannedVisit.fromJson(Map<String, dynamic>.from(v as Map)),
+      ].where((v) => !visited.contains(v.fieldId)).map((v) => MapEntry(v.id, v)));
     producers
       ..clear()
       ..addAll(next);
