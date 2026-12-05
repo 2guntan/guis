@@ -285,6 +285,11 @@ export default async function FieldPage({ params, searchParams }: { params: Prom
                       <span className="h-3 w-5 bg-[#A9C47F]/50" /> Plage attendue pour la pomme de terre
                     </span>
                   )}
+                  {series.some((p) => p.ndvi !== null && p.ndmi !== null) && (
+                    <span className="inline-flex items-center gap-2" title="Humidité de la végétation (bandes B08 et B11). Indicatif, sans alerte.">
+                      <span className="w-5 border-t-2 border-dashed border-[#2F6FA3]" /> NDMI : humidité de la végétation
+                    </span>
+                  )}
                   {f.indicative && <span>Suivi indicatif : champ trop petit pour Sentinel-2.</span>}
                 </div>
               </>

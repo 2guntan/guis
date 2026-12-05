@@ -49,7 +49,8 @@ def fake(ndvi_by_day):
         if v == "panne":
             raise OSError("lecture COG impossible")
         return {"date": item.d.isoformat(), "ndvi": v, "cloud_pct": 0 if v is not None else 100, "pixels": 100, "buffered": True,
-                "scene_id": item.id, "px": {f"32628:{i}:0": v for i in range(10)} if v is not None else None}
+                "scene_id": item.id, "px": {f"32628:{i}:0": v for i in range(10)} if v is not None else None,
+                "ndmi": round(v - 0.3, 4) if v is not None else None}
     return find, read
 
 
@@ -146,13 +147,40 @@ def test_image_claire_sans_pixels_relue_une_fois(conn):
         seen.append((item.d - SOWN).days)
         return read(item, g)
     for _ in range(2):
-        skip = {r["d"] for r in conn.execute(
-            "select scene_date::text as d from ndvi_points where field_id = %s and (ndvi is null or px is not null)", (fid,))}
+        skip = main.skip_dates(conn, fid)
         conn.execute("select enqueue_field(%s)", (fid,))
         main.run_job(conn, conn.execute("select * from claim_jobs('test', 5)").fetchone(), today=TODAY,
                      find=lambda g, a, b: [it for it in find(g, a, b) if it.d.isoformat() not in skip], read=read2)
     assert seen == [5], "relue une seule fois ; l'image nuageuse n'est pas relue"
     assert conn.execute("select px is not null as ok from ndvi_points where scene_date = %s", (SOWN + timedelta(days=5),)).fetchone()["ok"]
+
+
+def test_ndmi_garde_a_cote_du_ndvi(conn):
+    fid = add_field(conn)
+    find, read = fake({5: 0.13, 20: None, 25: 0.55})
+    main.run_job(conn, conn.execute("select * from claim_jobs('test', 5)").fetchone(), today=TODAY, find=find, read=read)
+    pts = conn.execute("select ndvi, ndmi, ndmi_read from ndvi_points where field_id = %s order by scene_date", (fid,)).fetchall()
+    assert [(p["ndmi"] and round(p["ndmi"], 2), p["ndmi_read"]) for p in pts] == [(-0.17, True), (None, True), (0.25, True)]
+
+
+def test_image_claire_d_avant_le_ndmi_relue_une_fois(conn):
+    """Images mesurées avant le NDMI (spec #58) : relues une fois pour le remplir, puis plus jamais."""
+    fid = add_field(conn)
+    conn.execute("insert into ndvi_points (field_id, scene_date, ndvi, pixels, px) values (%s, %s, 0.13, 100, '{}')",
+                 (fid, SOWN + timedelta(days=5)))
+    seen = []
+    find, read = fake({5: 0.13})
+
+    def read2(item, g):
+        seen.append((item.d - SOWN).days)
+        return read(item, g)
+    for _ in range(2):
+        skip = main.skip_dates(conn, fid)
+        conn.execute("select enqueue_field(%s)", (fid,))
+        main.run_job(conn, conn.execute("select * from claim_jobs('test', 5)").fetchone(), today=TODAY,
+                     find=lambda g, a, b: [it for it in find(g, a, b) if it.d.isoformat() not in skip], read=read2)
+    assert seen == [5]
+    assert conn.execute("select ndmi from ndvi_points").fetchone()["ndmi"] == pytest.approx(-0.17)
 
 
 def test_recolte_non_declaree_ecrite_avec_le_cycle_de_la_variete(conn):

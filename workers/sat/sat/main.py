@@ -50,6 +50,14 @@ class Stop:
         self.event.set()
 
 
+def skip_dates(conn: psycopg.Connection, field_id) -> set[str]:
+    """Images déjà mesurées, à ne pas relire. Une image claire d'avant le NDVI par pixel (spec #53) ou d'avant le
+    NDMI (spec #58) est relue une fois : `ndmi_read` passe à vrai même si le NDMI n'a pas pu être calculé."""
+    return {r["d"] for r in conn.execute(
+        "select scene_date::text as d from ndvi_points where field_id = %s and (ndvi is null or (px is not null and ndmi_read))",
+        (field_id,))}
+
+
 def process(conn: psycopg.Connection, job: dict, today: date | None = None, read=scenes.scene_ndvi, find=None) -> dict:
     """Calcule la série et le statut d'un champ. `read` et `find` se remplacent dans les tests."""
     today = today or datetime.now(timezone.utc).date()
@@ -60,9 +68,7 @@ def process(conn: psycopg.Connection, job: dict, today: date | None = None, read
     if not f or f["geometry"] is None:
         return {"skipped": True, "reason": "champ sans contour"}
     start = (f["sown_on"] - timedelta(days=LOOKBACK)) if f["sown_on"] else today - timedelta(days=NO_SOWING_WINDOW_DAYS)
-    # Images déjà mesurées : sautées, sauf une image claire d'avant le NDVI par pixel (spec #53), relue une fois.
-    skip = {r["d"] for r in conn.execute(
-        "select scene_date::text as d from ndvi_points where field_id = %s and (ndvi is null or px is not null)", (f["id"],))}
+    skip = skip_dates(conn, f["id"])
     items = find(f["geometry"], start, today)
 
     def safe_read(it):
@@ -79,11 +85,13 @@ def process(conn: psycopg.Connection, job: dict, today: date | None = None, read
         raise RuntimeError(f"aucune des {len(items)} scènes Sentinel-2 n'a pu être lue (réseau ou catalogue)")
     for p in (r for r in raw if isinstance(r, dict)):
         conn.execute(
-            """insert into ndvi_points (field_id, scene_date, ndvi, cloud_pct, pixels, scene_id, buffered, px) values (%s, %s, %s, %s, %s, %s, %s, %s)
+            """insert into ndvi_points (field_id, scene_date, ndvi, cloud_pct, pixels, scene_id, buffered, px, ndmi, ndmi_read)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, true)
                on conflict (field_id, scene_date) do update set ndvi = excluded.ndvi, cloud_pct = excluded.cloud_pct,
-                 pixels = excluded.pixels, scene_id = excluded.scene_id, buffered = excluded.buffered, px = excluded.px""",
+                 pixels = excluded.pixels, scene_id = excluded.scene_id, buffered = excluded.buffered, px = excluded.px,
+                 ndmi = excluded.ndmi, ndmi_read = true""",
             (f["id"], p["date"], p["ndvi"], p["cloud_pct"], p["pixels"], p["scene_id"], p["buffered"],
-             Jsonb(p["px"]) if p.get("px") is not None else None))
+             Jsonb(p["px"]) if p.get("px") is not None else None, p.get("ndmi")))
 
     series = conn.execute(
         "select scene_date as date, ndvi, pixels, buffered, px from ndvi_points where field_id = %s and scene_date >= %s order by scene_date",
