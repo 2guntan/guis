@@ -3,7 +3,7 @@
 // Rail de navigation de la direction B (docs/design/SPECS.md) : 72 px, vert forêt, item actif #2E6A51.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CalendarCheck, Copy, History, Map, MapPinned, Pentagon, User, Users } from 'lucide-react';
+import { CalendarCheck, Copy, FileText, History, Map, MapPinned, Pentagon, User, Users } from 'lucide-react';
 import { LogoMark } from '@/components/Logo';
 import { can, ROLE_LABELS, type Action, type Role } from '@/lib/rights';
 import { cn } from '@/lib/utils';
@@ -12,6 +12,7 @@ const ITEMS = [
   { href: '/', label: 'Carte', icon: Map, active: (p: string) => p === '/' },
   { href: '/champs', label: 'Champs', icon: Pentagon, active: (p: string) => p.startsWith('/champs') },
   { href: '/visites', label: 'Visites', icon: CalendarCheck, active: (p: string) => p.startsWith('/visites') },
+  { href: '/rapport', label: 'Rapport', icon: FileText, active: (p: string) => p.startsWith('/rapport') },
   { href: '/producteurs', label: 'Producteurs', icon: User, active: (p: string) => p.startsWith('/producteurs') },
   // Toujours accessible (aussi sans doublon), avec le nombre à trancher en pastille.
   { href: '/doublons', label: 'Doublons', icon: Copy, active: (p: string) => p.startsWith('/doublons'), badge: 'duplicates' as const },

@@ -28,3 +28,14 @@
 .leaflet-control-attribution { font-size: 10px !important; }
 .parcel-label { background: rgba(22,58,44,0.85) !important; color: #fff !important; border: 0 !important; box-shadow: none !important; font-size: 12px; font-weight: 600; padding: 2px 6px !important; border-radius: 6px !important; }
 .parcel-label::before { display: none; }
+
+/* Impression (rapport de campagne, spec #56) : A4, sans le rail ni les boutons. */
+@page { size: A4; margin: 14mm 12mm; }
+@media print {
+  nav[aria-label="Navigation principale"], .no-print { display: none !important; }
+  .pl-\[72px\] { padding-left: 0 !important; }
+  body, .bg-chalk { background: #fff !important; }
+  .report .card-b { border: 1px solid #D5D8D0; box-shadow: none; }
+  .report a { text-decoration: none; color: inherit; }
+  .break-inside-avoid { break-inside: avoid; }
+}

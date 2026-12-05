@@ -46,7 +46,7 @@ test('export : trois feuilles, dates et nombres au format Excel', async () => {
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-disposition'), /attachment; filename="guis-\d{4}-\d{2}-\d{2}\.xlsx"/);
   const wb = await workbook(res);
-  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Producteurs', 'Semences', 'Champs']);
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Producteurs', 'Semences', 'Champs', 'Visites']);
 
   const p = wb.getWorksheet('Producteurs');
   assert.deepEqual(p.getRow(1).values.slice(1, 4), ['Nom', 'Prénom', 'Téléphone']);
