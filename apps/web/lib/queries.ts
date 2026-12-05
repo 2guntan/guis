@@ -334,8 +334,9 @@ export async function getProducer(id: string) {
 }
 
 export async function ndviSeries(fieldId: string) {
-  return query<{ date: string; ndvi: number | null; cloud_pct: number | null }>(
-    `select to_char(scene_date, 'YYYY-MM-DD') as date, ndvi, cloud_pct from ndvi_points where field_id = $1 order by scene_date`,
+  return query<{ date: string; ndvi: number | null; ndmi: number | null; cloud_pct: number | null }>(
+    `select to_char(scene_date, 'YYYY-MM-DD') as date, ndvi, case when ndvi is null then null else ndmi end as ndmi, cloud_pct
+       from ndvi_points where field_id = $1 order by scene_date`,
     [fieldId],
   );
 }

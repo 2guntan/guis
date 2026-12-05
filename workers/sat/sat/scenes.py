@@ -7,7 +7,9 @@ et des ombres par SCL, décalage de la base de traitement 04.00. Changements pou
     (la moins nuageuse) — la logique hivernage / contre-saison et le verdict ne sont pas repris ;
   * marge intérieure de 5 m sur le contour pour ne pas mesurer la bordure ; si elle ne laisse aucun
     pixel, on garde le contour entier et le suivi devient « indicatif » (NOTE-CADRAGE.md §4) ;
-  * le nombre de pixels clairs retenus est rendu avec la mesure.
+  * le nombre de pixels clairs retenus est rendu avec la mesure ;
+  * NDMI (spec #58) : bande B11 (20 m) rééchantillonnée sur la grille de 10 m, NDMI = (B08 − B11) / (B08 + B11),
+    moyenne sur les mêmes pixels clairs que le NDVI. Indicatif (humidité de la végétation), sans alerte.
 """
 
 from __future__ import annotations
@@ -109,6 +111,12 @@ def scene_ndvi(item, geom_wgs84: dict) -> dict | None:
         with rasterio.open(item.assets["SCL"].href) as ds:
             sw = from_bounds(*wb, transform=ds.transform)
             scl = ds.read(1, window=sw, out_shape=red.shape, resampling=Resampling.nearest, boundless=True, fill_value=0)
+        swir = None
+        if "B11" in item.assets:
+            with rasterio.open(item.assets["B11"].href) as ds:
+                sw = from_bounds(*wb, transform=ds.transform)
+                swir = ds.read(1, window=sw, out_shape=red.shape, resampling=Resampling.nearest, boundless=True,
+                               fill_value=0).astype("float32")
 
     # Marge intérieure de 5 m (le CRS de l'image est en mètres, UTM).
     inner = shape(geom).buffer(-INNER_MARGIN_M)
@@ -126,7 +134,7 @@ def scene_ndvi(item, geom_wgs84: dict) -> dict | None:
     clear = valid & np.isin(scl, CLEAR_SCL)
     n_clear = int(clear.sum())
     cloud_pct = round(100.0 * (1 - n_clear / n_valid), 1)
-    out = {"date": item_date(item).isoformat(), "ndvi": None, "cloud_pct": cloud_pct, "pixels": n_clear, "buffered": buffered,
+    out = {"date": item_date(item).isoformat(), "ndvi": None, "ndmi": None, "cloud_pct": cloud_pct, "pixels": n_clear, "buffered": buffered,
            "scene_id": item.id}
     if n_clear / n_valid < MIN_CLEAR_FRACTION:
         return out
@@ -147,7 +155,23 @@ def scene_ndvi(item, geom_wgs84: dict) -> dict | None:
                 x, y = c + (col + 0.5) * a, f + (row + 0.5) * e
                 px[f"{epsg}:{int(x // 10)}:{int(y // 10)}"] = round(float(val), 3)
         out["px"] = px
+    if swir is not None:
+        out["ndmi"] = ndmi_mean(nir[clear], swir[clear], off)
     return out
+
+
+def ndmi_mean(nir: np.ndarray, swir: np.ndarray, off: float) -> float | None:
+    """NDMI moyen, (B08 − B11) / (B08 + B11), sur des réflectances brutes L2A ; None si aucun pixel exploitable."""
+    ok = (swir > 0) & (nir > 0)
+    if not ok.any():
+        return None
+    n = np.clip((nir[ok] + off) / 10000.0, 0, None)
+    w = np.clip((swir[ok] + off) / 10000.0, 0, None)
+    s = n + w
+    good = s > 0
+    if not good.any():
+        return None
+    return round(float(np.mean((n[good] - w[good]) / s[good])), 4)
 
 
 def square(lat: float, lng: float, side_m: float = 100.0) -> dict:
